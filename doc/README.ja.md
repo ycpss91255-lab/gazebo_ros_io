@@ -4,16 +4,16 @@
 
 Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスを `GZ_BRIDGE_CONFIG` に指定します。
 
-各コンテナで次の既定値を共有します。変更時は 4 項目すべてを指定し、シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
+Gazebo がチェックアウトごとに確保したドメインを含む 4 項目をそのまま各コンテナに渡します。すべて未設定の場合のみ以下の既定値を使います。シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
 
 ```sh
-ROS_DOMAIN_ID=73
+ROS_DOMAIN_ID=215
 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-両方の ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。Jazzy は `LOCALHOST` で共有メモリを追加するため、IPC を無効にすると Fast DDS が SHM 登録エラーを出力します。テストでは UDP の実受信、移動、別ドメインでの未受信を確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
+各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。Jazzy は `LOCALHOST` で共有メモリを追加するため、IPC を無効にすると Fast DDS が SHM 登録エラーを出力します。テストでは UDP の実受信、移動、`mujoco_ros_io` の既定値で動くパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar

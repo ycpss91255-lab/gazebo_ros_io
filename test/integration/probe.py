@@ -1,6 +1,7 @@
 import math
 import os
 import struct
+import sys
 import time
 
 import rclpy
@@ -13,15 +14,30 @@ from sensor_msgs.msg import CameraInfo, Image, Imu, JointState, LaserScan, Point
 from tf2_msgs.msg import TFMessage
 
 
+def publish_mujoco():
+    rclpy.init()
+    node = rclpy.create_node("mujoco_fixture")
+    clocks = node.create_publisher(Clock, "/clock", 1)
+    joints = node.create_publisher(JointState, "/joint_states", 1)
+    clock = Clock()
+    clock.clock.sec = -1
+    while rclpy.ok():
+        clocks.publish(clock)
+        joints.publish(JointState(name=["mujoco_fixture"], position=[0.0]))
+        time.sleep(0.1)
+
+
 def main():
+    peer = int(os.environ["MUJOCO_DOMAIN"])
+    peer_seen = set()
     domain = int(os.environ["ROS_DOMAIN_ID"])
     rclpy.init()
     other = Context()
-    other.init(domain_id=domain + 1)
+    other.init(domain_id=peer)
     control = rclpy.create_node("control")
     isolated = rclpy.create_node("isolated", context=other)
     assert control.context.get_domain_id() == domain
-    assert isolated.context.get_domain_id() == domain + 1
+    assert isolated.context.get_domain_id() == peer
     positive = SingleThreadedExecutor()
     negative = SingleThreadedExecutor(context=other)
     positive.add_node(control)
@@ -33,6 +49,7 @@ def main():
     def observe(topic, msg):
         nonlocal clock, position
         if topic == "/clock":
+            assert msg.clock.sec >= 0, "MuJoCo clock reached Gazebo"
             clock = (msg.clock.sec, msg.clock.nanosec)
         elif topic == "/joint_states":
             assert "hinge" in msg.name and msg.position
@@ -72,8 +89,13 @@ def main():
             print("Received", topic, flush=True)
             seen.add(topic)
 
-    def leaked(topic):
-        raise AssertionError(f"{topic} reached domain {domain + 1}")
+    def observe_peer(topic, msg):
+        if topic == "/clock" and msg.clock.sec == -1:
+            peer_seen.add(topic)
+        elif topic == "/joint_states" and msg.name == ["mujoco_fixture"]:
+            peer_seen.add(topic)
+        else:
+            raise AssertionError(f"Gazebo {topic} reached MuJoCo domain {peer}")
 
     topics = {"/clock": Clock, "/joint_states": JointState, "/tf": TFMessage,
               "/camera/image": Image, "/camera/camera_info": CameraInfo,
@@ -81,7 +103,7 @@ def main():
     for topic, kind in topics.items():
         control.create_subscription(kind, topic, lambda msg, t=topic: observe(t, msg),
                                     qos_profile_sensor_data)
-        isolated.create_subscription(kind, topic, lambda msg, t=topic: leaked(t),
+        isolated.create_subscription(kind, topic, lambda msg, t=topic: observe_peer(t, msg),
                                      qos_profile_sensor_data)
     publisher = control.create_publisher(Twist, "/cmd_vel", 1)
     command = Twist()
@@ -92,7 +114,7 @@ def main():
     while time.monotonic() < deadline:
         positive.spin_once(timeout_sec=0.02)
         negative.spin_once(timeout_sec=0.001)
-        if seen != topics.keys() or not publisher.get_subscription_count():
+        if len(peer_seen) != 2 or seen != topics.keys() or not publisher.get_subscription_count():
             continue
         if start is None:
             start = time.monotonic()
@@ -103,11 +125,14 @@ def main():
             next_publish = time.monotonic() + 0.05
         if time.monotonic() - start > 5 and position > baseline + 0.1 and clock > initial_clock:
             print(f"/cmd_vel moved robot from {baseline} to {position} m")
-            print(f"/clock active on {domain}, silent on {domain + 1}")
+            print(f"/clock and /joint_states isolated between {domain} and {peer}")
             return
-    raise AssertionError(f"Missing {topics.keys() - seen}, /cmd_vel readers "
+    raise AssertionError(f"MuJoCo received {peer_seen}. Missing {topics.keys() - seen}, /cmd_vel readers "
                          f"{publisher.get_subscription_count()}, last x {position}")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["publish"]:
+        publish_mujoco()
+    else:
+        main()

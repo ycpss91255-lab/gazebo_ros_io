@@ -85,7 +85,7 @@ class SidecarTest(unittest.TestCase):
     def test_defaults_and_override(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for key, value in dict(IDENTITY, ROS_DOMAIN_ID="73", GZ_PARTITION="gazebo_ros_io").items():
+        for key, value in dict(IDENTITY, ROS_DOMAIN_ID="215", GZ_PARTITION="gazebo_ros_io").items():
             self.assertIn(f"{key}={value}", result.stdout.splitlines())
         with tempfile.NamedTemporaryFile() as config:
             config.write(b"- topic_name: /other\n  ros_type_name: rosgraph_msgs/msg/Clock\n  gz_type_name: gz.msgs.Clock\n")
@@ -96,6 +96,14 @@ class SidecarTest(unittest.TestCase):
             self.assertIn("ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET", result.stdout)
             self.assertIn("/ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:=" + config.name,
                           result.stdout)
+
+    def test_checkout_identity(self):
+        for domain in ("1", "73", "101"):
+            identity = dict(IDENTITY, ROS_DOMAIN_ID=domain, GZ_PARTITION="gazebo-" + "a" * 24)
+            result = self.invoke(**identity)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for key, value in identity.items():
+                self.assertIn(f"{key}={value}", result.stdout.splitlines())
 
     def test_fail_closed(self):
         for key, values in {

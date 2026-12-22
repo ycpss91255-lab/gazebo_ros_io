@@ -4,16 +4,16 @@
 
 Jazzy 边车容器通过主机网络运行 `ros_gz_bridge`，与 Gazebo Harmonic 通信。内置 YAML 对应集成测试场景。如需替换，请在启动前挂载完整的 YAML，并将 `GZ_BRIDGE_CONFIG` 设为容器内的路径。
 
-各容器应使用相同配置。以下是边车的默认值，覆盖时须同时提供四项。每个仿真应使用不同的域（1–232）和分区。只有显式指定 `SUBNET` 才会扩大 ROS 发现范围，Gazebo 仍使用回环接口。
+请将 Gazebo 的四项设置原样传给各容器，包括为该工作目录保留的域。仅在四项均未设置时才使用以下默认值。每个仿真应使用不同的域（1–232）和分区。只有显式指定 `SUBNET` 才会扩大 ROS 发现范围，Gazebo 仍使用回环接口。
 
 ```sh
-ROS_DOMAIN_ID=73
+ROS_DOMAIN_ID=215
 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-两个 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。Jazzy 在 `LOCALHOST` 模式下会添加共享内存，因此禁用 IPC 时 Fast DDS 会记录 SHM 注册错误。测试会确认 UDP 实际收到数据、模型移动，以及另一个域未收到消息。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
+所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。Jazzy 在 `LOCALHOST` 模式下会添加共享内存，因此禁用 IPC 时 Fast DDS 会记录 SHM 注册错误。测试会确认 UDP 实际收到数据、模型移动，以及与使用 `mujoco_ros_io` 默认设置的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar

@@ -9,7 +9,7 @@ docker image inspect "$GZ_IMAGE" >/dev/null
 export COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME="gz-io-$(cat /proc/sys/kernel/random/uuid)"
 export BRIDGE_IMAGE="gazebo_ros_io-2:$COMPOSE_PROJECT_NAME"
-export TEST_DOMAIN=81
+export TEST_DOMAIN=215
 compose() {
     docker compose "${files[@]}" "$@"
 }
@@ -28,7 +28,7 @@ trap 'exit 130' INT TERM
 docker build --label owner=gazebo_ros_io-2 -t "$BRIDGE_IMAGE" ../../sidecar
 defaults=$(docker run --rm --label owner=gazebo_ros_io-2 --network none --ipc=none "$BRIDGE_IMAGE" env)
 setup_defaults=$(docker run --rm --label owner=gazebo_ros_io-2 --network none --ipc=none --entrypoint /ros_entrypoint.sh "$BRIDGE_IMAGE" env)
-for expected in ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=73 GZ_PARTITION=gazebo_ros_io GZ_IP=127.0.0.1 FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml; do
+for expected in ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$TEST_DOMAIN GZ_PARTITION=gazebo_ros_io GZ_IP=127.0.0.1 FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml; do
     grep -Fx "$expected" <<< "$defaults"
     grep -Fx "$expected" <<< "$setup_defaults" || { echo "ROS setup missing $expected" >&2; exit 1; }
 done
@@ -46,7 +46,7 @@ if check_shell; then
     exit 1
 fi
 docker run --rm --label owner=gazebo_ros_io-2 --network none \
-    -e ROS_DOMAIN_ID=73 -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
+    -e ROS_DOMAIN_ID=81 -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
     -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1 "$BRIDGE_IMAGE" python3 -c '
 import glob
 import os
