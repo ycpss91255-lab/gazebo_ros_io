@@ -1,4 +1,6 @@
+import math
 import os
+import struct
 import time
 
 import rclpy
@@ -46,8 +48,26 @@ def main():
             assert msg.width and msg.height
         elif topic == "/imu":
             assert msg.header.frame_id
-        else:
-            assert msg.data and msg.width
+        elif topic not in seen:
+            endian = ">" if msg.is_bigendian else "<"
+            if topic == "/camera/image":
+                assert msg.encoding == "rgb8" and len(msg.data) == msg.height * msg.step
+                assert len(set(msg.data)) > 2, set(msg.data)
+                offset = msg.height // 2 * msg.step + msg.width // 2 * 3
+                red, green, blue = msg.data[offset:offset + 3]
+                assert red > max(green, blue), (red, green, blue)
+            elif topic == "/depth":
+                assert msg.encoding == "32FC1"
+                offset = msg.height // 2 * msg.step + msg.width // 2 * 4
+                depth = struct.unpack_from(endian + "f", msg.data, offset)[0]
+                assert 3.8 < depth < 4.1, depth
+            else:
+                assert msg.width and len(msg.data) == msg.height * msg.row_step
+                offsets = {field.name: field.offset for field in msg.fields}
+                point = [struct.unpack_from(endian + "f", msg.data,
+                                            msg.width // 2 * msg.point_step + offsets[axis])[0]
+                         for axis in "xyz"]
+                assert 3.8 < math.dist(point, (0, 0, 0)) < 4.1, point
         if topic not in seen:
             print("Received", topic, flush=True)
             seen.add(topic)

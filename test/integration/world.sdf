@@ -13,6 +13,7 @@
       <link name="wall">
         <visual name="surface">
           <geometry><box><size>0.1 4 4</size></box></geometry>
+          <material><emissive>1 0 0 1</emissive></material>
         </visual>
       </link>
     </model>
