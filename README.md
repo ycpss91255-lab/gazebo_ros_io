@@ -4,7 +4,7 @@
 
 This repository is a scaffold for Gazebo’s ROS 2 Jazzy I/O layer. No bridge or custom nodes are available yet.
 
-The plan is to keep the Gazebo Harmonic simulator image ROS-free (Ubuntu 24.04 with OSRF packages). A separate Jazzy-only layer will use Gazebo Transport and `ros_gz_bridge`. Custom nodes will use Rust and `r2r`.
+The planned Gazebo Harmonic simulator image will use Ubuntu 24.04 with OSRF packages and no ROS. A separate Jazzy-only layer will use Gazebo Transport and `ros_gz_bridge`. Custom nodes will use Rust and `r2r`.
 
 ## Topic contract — PLANNED
 
