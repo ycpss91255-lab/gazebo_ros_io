@@ -15,13 +15,28 @@ IDENTITY = dict(ROS_DOMAIN_ID="81", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
 
 
 class SidecarTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.modules = directory.name
+        package = Path(self.modules) / "ros_gz_bridge"
+        package.mkdir()
+        (package / "__init__.py").touch()
+        rules = yaml.safe_load((SIDE / "bridge.yaml").read_text())
+        mappings = {}
+        for rule in rules:
+            package_name, _, ros = rule["ros_type_name"].split("/")
+            gz = rule["gz_type_name"].split(".")[-1]
+            mappings.setdefault(package_name, []).append((ros, gz))
+        (package / "mappings.py").write_text(f"MAPPINGS = {mappings!r}")
+
     def invoke(self, **env):
         script = SIDE / "start.sh"
         self.assertTrue(script.is_file())
-        harness = 'exec() { echo "$@"; env; exit 0; }; source "$0"'
+        harness = '/ros_entrypoint.sh() { "$@"; }; exec() { echo "$@"; env; exit 0; }; source "$0"'
         return subprocess.run(
             ["bash", "-c", harness, script], capture_output=True, text=True,
-            env={"PATH": os.defpath, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
+            env={"PATH": os.defpath, "PYTHONPATH": self.modules, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
                  "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml"), **env},
         )
 
@@ -100,7 +115,9 @@ class SidecarTest(unittest.TestCase):
     def test_invalid_rules(self):
         valid = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
         for rules in ([], {}, [valid, {"topic_name": "/other"}],
-                      [dict(valid, ros_type_name=" ")], [dict(valid, gz_type_name=None)]):
+                      [dict(valid, ros_type_name=" ")], [dict(valid, gz_type_name=None)],
+                      [dict(valid, gz_type_name="gz.msgs.Image")],
+                      [dict(valid, ros_type_name="unknown/msg/Unknown")]):
             with self.subTest(rules=rules), tempfile.NamedTemporaryFile(mode="w") as config:
                 yaml.safe_dump(rules, config)
                 config.flush()
