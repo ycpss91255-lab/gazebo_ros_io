@@ -44,7 +44,11 @@ The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for ha
 
 Set `GZ_JOINT_MAP` to a mounted JSON file to start the Rust/r2r subscriber and merge `std_msgs/msg/Float64` → `gz.msgs.Double` rules into a temporary copy of the default or `GZ_BRIDGE_CONFIG` file. Leave it unset for bridge-only operation. Use a nonempty array of `joint_command` sensor fields with unique names and unique absolute Gazebo topics. Each path segment accepts letters (ASCII), digits, underscores and hyphens. Reserve the ROS namespace `/joint_command` for this adapter. Install matching controllers in the world. ApplyJointForce requires `/model/<model>/joint/<joint>/cmd_force`.
 
-Send `sensor_msgs/msg/JointState` with unique names. Each array is empty or as long as `name`. Supply only the mapped field for each joint. Use NaN for unused slots in mixed arrays. NaN or an omitted joint leaves its target unchanged. Invalid maps stop startup. Invalid messages are logged and rejected as a whole. The driver owns limits. Controllers retain commands, including effort, so send zero explicitly to stop applying torque.
+Isaac forwards all `sensor_msgs/msg/JointState` arrays to its articulation controller and reads drive modes from USD. Here the JSON map selects one field per joint. The node ignores other fields silently for zero or NaN and logs a warning for any other finite value. It still applies the selected value, including zero. A selected NaN or an omitted joint leaves the previous command in effect. Send zero to stop applying effort.
+
+Invalid maps prevent startup. The node logs and rejects the entire message if the name list is empty, a name is empty, unknown or repeated, a nonempty array differs in length from `name`, any value is infinite, or a named joint lacks its mode array.
+
+The map carries no velocity limits. The node forwards velocity unchanged and cannot warn about SDF limits. In the Gazebo JointController test, a 4 rad/s request produced 1 rad/s with an SDF `<velocity>1</velocity>` limit and 4 rad/s without an explicit limit. Gazebo physics clamps the speed. Check `/joint_states` for actual motion.
 
 ```json
 [

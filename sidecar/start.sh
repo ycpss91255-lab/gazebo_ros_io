@@ -26,7 +26,7 @@ if [[ -v GZ_JOINT_MAP ]]; then
     node=$!
     trap 'kill "$bridge" "$node" 2>/dev/null || true' EXIT
     trap 'exit 143' TERM INT
-    wait -n
+    wait -n || true
     echo "Unexpected joint node or bridge exit" >&2
     exit 1
 fi

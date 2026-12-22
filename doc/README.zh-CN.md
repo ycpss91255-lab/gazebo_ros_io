@@ -44,7 +44,11 @@ GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 
 将 `GZ_JOINT_MAP` 设为挂载的 JSON 路径即可启动 Rust/r2r 订阅端，并在启动时为默认或 `GZ_BRIDGE_CONFIG` 指定的配置添加 `std_msgs/msg/Float64` → `gz.msgs.Double` 规则。未设置时只启动桥接器。使用非空的 `joint_command` 传感器字段数组，名称与 Gazebo 绝对话题各自不可重复。路径各段限 ASCII 字母、数字、下划线和连字符。保留 ROS 命名空间 `/joint_command`。世界中须配置对应控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
 
-发送 `sensor_msgs/msg/JointState` 时名称不可重复，各数组须为空或与 `name` 等长。每个关节只填对应模式的字段，混合模式的其他位置填 NaN。NaN 或省略关节会保留目标。映射错误时停止启动，指令错误时记录并拒绝整条消息。驱动端负责限制数值。控制器会维持指令，停止施力须明确发送零。
+Isaac 从 USD 读取驱动模式，将 `sensor_msgs/msg/JointState` 的所有数组原样交给关节控制器。这里根据 JSON 映射为每个关节选取一个字段。其他字段为零或 NaN 时直接忽略，为其他有限值时记录警告后忽略。选定字段的值仍会生效，包括零。选定值为 NaN 或省略关节时会保留先前指令。停止施力须发送零。
+
+映射错误时停止启动。名称列表为空、关节名称为空、未知或重复、非空数组与 `name` 长度不同、任何值为无穷大，或缺少指定关节所需的模式数组时，节点会记录错误并拒绝整条消息。
+
+映射不含速度上限，节点会原样转发速度，无法对超过 SDF 上限的指令发出警告。Gazebo JointController 测试发送 4 rad/s 时，SDF 设有 `<velocity>1</velocity>` 的关节由 Gazebo 物理引擎限制在 1 rad/s，未明确设置上限的关节则达到 4 rad/s。可从 `/joint_states` 确认实际运动。
 
 ```json
 [

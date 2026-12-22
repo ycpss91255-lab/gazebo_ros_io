@@ -1,5 +1,6 @@
 [
   {"name":"arm","mode":"position","topic":"/model/rig/joint/arm/0/cmd_pos"},
   {"name":"wheel","mode":"velocity","topic":"/model/rig/joint/wheel/cmd_vel"},
-  {"name":"hub","mode":"effort","topic":"/model/rig/joint/hub/cmd_force"}
+  {"name":"hub","mode":"effort","topic":"/model/rig/joint/hub/cmd_force"},
+  {"name":"limited","mode":"velocity","topic":"/model/rig/joint/limited/cmd_vel"}
 ]

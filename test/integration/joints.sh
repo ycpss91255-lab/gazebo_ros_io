@@ -39,3 +39,7 @@ run+=(--network "container:$id" --ipc=none)
     -e GZ_JOINT_MAP=/map.json "$image"
 "${run[@]}" --name "$id-probe" -v "$PWD/joints.py:/probe.py:ro" "$image" python3 -u /probe.py
 docker logs "$id-bridge" 2>&1 | grep -F 'Rejected /joint_command: missing Position for arm'
+docker logs "$id-bridge" 2>&1 | grep -F 'Warning: ignoring position=-3 for wheel'
+if docker logs "$id-bridge" 2>&1 | grep -F 'Warning: ignoring' | grep -vF 'position=-3 for wheel'; then
+    exit 1
+fi

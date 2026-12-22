@@ -44,7 +44,11 @@ GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 
 將 `GZ_JOINT_MAP` 設為掛載的 JSON 路徑即可啟動 Rust/r2r 訂閱端，並在啟動時為預設或 `GZ_BRIDGE_CONFIG` 指定的設定加入 `std_msgs/msg/Float64` → `gz.msgs.Double` 規則。未設定時只啟動橋接器。使用非空的 `joint_command` 感測器欄位陣列，名稱與 Gazebo 絕對主題各自不可重複。路徑各段限 ASCII 英數字、底線與連字號。保留 ROS 命名空間 `/joint_command`。世界中須配置對應控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
 
-送出 `sensor_msgs/msg/JointState` 時名稱不可重複，各陣列須為空或與 `name` 等長。每個關節只填對應模式的欄位，混合模式的其他位置填 NaN。NaN 或省略關節會保留目標。對照表錯誤時停止啟動，指令錯誤時記錄並拒絕整筆訊息。驅動端負責限制數值。控制器會維持指令，停止施力須明確傳送零。
+Isaac 從 USD 讀取驅動模式，將 `sensor_msgs/msg/JointState` 的所有陣列原樣交給關節控制器。這裡依 JSON 對照表為每個關節選取一個欄位。其他欄位為零或 NaN 時直接忽略，為其他有限值時記錄警告後忽略。選定欄位的值仍會生效，包括零。選定值為 NaN 或省略關節時會保留先前指令。停止施力須傳送零。
+
+對照表錯誤時停止啟動。名稱清單為空、關節名稱為空、未知或重複、非空陣列與 `name` 長度不同、任何值為無限大，或缺少指定關節所需的模式陣列時，節點會記錄錯誤並拒絕整筆訊息。
+
+對照表不含速度上限，節點會原樣轉送速度，無法對超過 SDF 上限的指令發出警告。Gazebo JointController 測試送出 4 rad/s 時，SDF 設有 `<velocity>1</velocity>` 的關節由 Gazebo 物理引擎限制在 1 rad/s，未明訂上限的關節則達到 4 rad/s。可從 `/joint_states` 確認實際運動。
 
 ```json
 [

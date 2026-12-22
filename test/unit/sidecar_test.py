@@ -82,6 +82,39 @@ class SidecarTest(unittest.TestCase):
                  "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml"), **env},
         )
 
+    def test_failed_child_reports_exit(self):
+        harness = """
+        /ros_entrypoint.sh() {
+            if [[ $1 == joint-command && $# == 1 ]]; then return 42; fi
+            if [[ $1 == ros2 ]]; then sleep 0.5; fi
+            return 0
+        }
+        source "$0"
+        """
+        result = subprocess.run(
+            ["bash", "-c", harness, SIDE / "start.sh"], capture_output=True, text=True,
+            env={"PATH": os.defpath, "TMPDIR": self.modules,
+                 "GZ_JOINT_MAP": str(ROOT / "test/integration/joints.json"),
+                 "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
+                 "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml")})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected joint node or bridge exit", result.stderr)
+
+    def test_conflicting_command_rules(self):
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        commands = Path(self.modules) / "commands.yaml"
+        commands.write_text(yaml.safe_dump([dict(rule, ros_topic_name="/joint_command/j0",
+                                                gz_topic_name="/motor")]))
+        config = Path(self.modules) / "config.yaml"
+        for override in [dict(ros_topic_name="/joint_command/j0"), dict(gz_topic_name="motor")]:
+            with self.subTest(override=override):
+                config.write_text(yaml.safe_dump([dict(rule, **override)]))
+                result = subprocess.run(
+                    ["python3", SIDE / "validate.py", config, commands],
+                    env=dict(os.environ, PYTHONPATH=self.modules), capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Conflicting joint command bridge rule", result.stderr)
+
     def test_defaults_and_override(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)

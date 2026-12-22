@@ -47,14 +47,23 @@ fn selects_by_name_and_mode() {
 #[test]
 fn rejects_whole_invalid_command() {
     let map = parse(MAP).unwrap();
-    for name in ["arm", "unknown"] {
+    for name in ["arm", "unknown", ""] {
         assert!(route(&map, &[name.into()], [&[], &[1.], &[]]).is_err());
     }
     assert!(route(&map, &[], [&[], &[], &[]]).is_err());
     assert!(route(&map, &["arm".into(), "arm".into()], [&[1., 2.], &[], &[]]).is_err());
-    assert!(route(&map, &["arm".into()], [&[1.], &[2.], &[]]).is_err());
+    assert!(route(&map, &["arm".into()], [&[1.], &[f64::NEG_INFINITY], &[]]).is_err());
     assert!(route(&map, &["arm".into(), "wheel".into()], [&[1., f64::NAN], &[], &[]]).is_err());
     for values in [&[1., 2.][..], &[f64::INFINITY], &[]] {
         assert!(route(&map, &["arm".into()], [values, &[], &[]]).is_err());
+    }
+}
+
+#[test]
+fn ignores_other_modes() {
+    let map = parse(MAP).unwrap();
+    for other in [0., -0., f64::NAN, -2.] {
+        let result = route(&map, &["wheel".into()], [&[other], &[4.], &[0.]]).unwrap();
+        assert_eq!(result, vec![(1, 4.)]);
     }
 }

@@ -81,13 +81,15 @@ pub fn route(
         let value = *fields[selected]
             .get(i)
             .ok_or_else(|| format!("missing {mode:?} for {name}"))?;
-        if value.is_infinite()
-            || fields
-                .iter()
-                .enumerate()
-                .any(|(k, v)| k != selected && v.get(i).is_some_and(|x| !x.is_nan()))
-        {
-            return Err(format!("expected only {mode:?} for {name}, finite or NaN"));
+        for (k, field) in fields.iter().enumerate() {
+            let Some(&x) = field.get(i) else { continue };
+            let label = ["position", "velocity", "effort"][k];
+            if x.is_infinite() {
+                return Err(format!("infinite {label} for {name}"));
+            }
+            if k != selected && x != 0.0 && !x.is_nan() {
+                eprintln!("Warning: ignoring {label}={x} for {name} ({mode:?} mode)");
+            }
         }
         if value.is_finite() {
             commands.push((index, value))

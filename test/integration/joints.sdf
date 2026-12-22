@@ -16,6 +16,12 @@
         <child>wheel_link</child>
         <axis><xyz>0 0 1</xyz></axis>
       </joint>
+      <link name="limited_link"/>
+      <joint name="limited" type="revolute">
+        <parent>world</parent>
+        <child>limited_link</child>
+        <axis><xyz>0 0 1</xyz><limit><velocity>1</velocity></limit></axis>
+      </joint>
       <link name="hub_link"/>
       <joint name="hub" type="revolute">
         <parent>world</parent>
@@ -33,6 +39,9 @@
       </plugin>
       <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
         <joint_name>wheel</joint_name>
+      </plugin>
+      <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+        <joint_name>limited</joint_name>
       </plugin>
       <plugin filename="gz-sim-apply-joint-force-system" name="gz::sim::systems::ApplyJointForce">
         <joint_name>hub</joint_name>
