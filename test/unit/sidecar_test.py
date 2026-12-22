@@ -59,12 +59,22 @@ class SidecarTest(unittest.TestCase):
             self.assertNotEqual(self.invoke(**partial).returncode, 0)
 
     def test_discovery_overrides(self):
-        for key in ("ROS_STATIC_PEERS", "GZ_RELAY"):
+        for key in ("ROS_STATIC_PEERS", "GZ_RELAY", "ROS_DISCOVERY_SERVER", "RMW_IMPLEMENTATION", "ROS_LOCALHOST_ONLY"):
             for identity in ({}, IDENTITY):
                 with self.subTest(key=key, identity=identity):
                     result = self.invoke(**identity, **{key: "127.0.0.1"})
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(key, result.stderr)
+
+    def test_shell_setup(self):
+        for key, value in IDENTITY.items():
+            for shell in ("bash", "sh"):
+                with self.subTest(key=key, shell=shell):
+                    result = subprocess.run(
+                        [shell, "-c", '. "$0"; echo continued', SIDE / "defaults.sh"],
+                        env={key: value}, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn("continued", result.stdout)
 
     def test_private_network(self):
         compose = yaml.safe_load((ROOT / "test/integration/bridge.compose.yaml").read_text())
