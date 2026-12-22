@@ -2,20 +2,47 @@
 
 [English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md)
 
-このリポジトリは Gazebo 向け ROS 2 Jazzy I/O 層のひな形です。ブリッジとカスタムノードは未実装です。
+Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスを `GZ_BRIDGE_CONFIG` に指定します。
 
-Gazebo Harmonic のシミュレーターイメージには Ubuntu 24.04 と OSRF パッケージを使い、ROS は含めない予定です。独立した I/O 層は Jazzy のみに対応し、Gazebo Transport と `ros_gz_bridge` を使う予定です。カスタムノードには Rust と `r2r` を使う予定です。
+各コンテナで次の既定値を共有します。変更時は 4 項目すべてを指定し、シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
 
-## トピック仕様（計画中） — PLANNED
+```sh
+ROS_DOMAIN_ID=73
+ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+GZ_PARTITION=gazebo_ros_io
+GZ_IP=127.0.0.1
+```
+
+両方の ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。Jazzy は `LOCALHOST` で共有メモリを追加するため、IPC を無効にすると Fast DDS が SHM 登録エラーを出力します。テストでは UDP の実受信、移動、別ドメインでの未受信を確認します。
+
+```sh
+docker build -t gazebo_ros_io:bridge sidecar
+docker run --rm --label owner=gazebo_ros_io-2 --network host --ipc=none gazebo_ros_io:bridge
+```
+
+`gz-up headless` が使えるローカルイメージを指定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+
+```sh
+GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
+```
+
+## 検証済みの ROS トピック
 
 | 方向 | トピックまたはストリーム | 用途 |
 | --- | --- | --- |
 | 配信 | `/clock` | シミュレーション時刻 |
 | 配信 | `/joint_states` | 関節の状態フィードバック |
-| 配信 | カメラ画像と `camera_info` | 画像とキャリブレーション情報 |
-| 配信 | 深度画像、レーザースキャン、点群、IMU | シーンに存在するセンサーのデータ |
+| 配信 | `/camera/image`, `/camera/camera_info` | 画像とキャリブレーション情報 |
+| 配信 | `/depth`, `/scan`, `/points`, `/imu` | シーンに存在するセンサーのデータ |
 | 配信 | TF (`/tf`) | シーンから取得できる座標系の変換 |
 | 購読 | `/cmd_vel` | 移動台車の速度指令 |
+
+## PLANNED
+
+ROS を含まないシミュレーターイメージ、設定の自動生成、Rust/r2r の関節アダプターは計画中です。
+
+| 方向 | トピックまたはストリーム | 用途 |
+| --- | --- | --- |
 | 購読 | `/joint_command` | 関節名を指定し、駆動モードに応じて位置、速度、力またはトルクの目標値を送信。受動関節は除外。 |
 
 [移行計画](../SOURCE.md) · [ライセンス (Apache-2.0)](../LICENSE)
