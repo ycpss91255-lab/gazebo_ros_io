@@ -1,7 +1,6 @@
 x-common: &common
   labels:
     owner: gazebo_ros_io-2
-  network_mode: host
   init: true
   pull_policy: never
   environment: &identity
@@ -27,12 +26,20 @@ services:
       - ./world.sdf:/fixtures/world.sdf:ro
   bridge:
     ipc: none
+    network_mode: service:sim
     <<: *common
     image: ${BRIDGE_IMAGE:?}
   probe:
     ipc: none
+    network_mode: service:sim
     <<: *common
     image: ${BRIDGE_IMAGE:?}
     command: ["python3", "-u", "/probe.py"]
     volumes:
       - ./probe.py:/probe.py:ro
+
+networks:
+  default:
+    internal: true
+    labels:
+      owner: gazebo_ros_io-2

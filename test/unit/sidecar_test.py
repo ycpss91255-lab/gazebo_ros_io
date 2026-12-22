@@ -65,6 +65,16 @@ class SidecarTest(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(key, result.stderr)
 
+    def test_private_network(self):
+        compose = yaml.safe_load((ROOT / "test/integration/bridge.compose.yaml").read_text())
+        services = compose["services"]
+        self.assertNotIn("network_mode", services["sim"])
+        for name in ("bridge", "probe"):
+            self.assertEqual(services[name]["network_mode"], "service:sim")
+        network = compose["networks"]["default"]
+        self.assertTrue(network["internal"])
+        self.assertEqual(network["labels"]["owner"], "gazebo_ros_io-2")
+
     def test_image(self):
         dockerfile = SIDE / "Dockerfile"
         self.assertTrue(dockerfile.exists())

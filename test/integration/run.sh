@@ -6,7 +6,7 @@ docker image inspect "$GZ_IMAGE" >/dev/null
 export COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME="gz-io-$(cat /proc/sys/kernel/random/uuid)"
 export BRIDGE_IMAGE="gazebo_ros_io-2:$COMPOSE_PROJECT_NAME"
-export TEST_DOMAIN=$((1 + RANDOM % 100))
+export TEST_DOMAIN=81
 compose() {
     docker compose -f bridge.compose.yaml "$@"
 }
