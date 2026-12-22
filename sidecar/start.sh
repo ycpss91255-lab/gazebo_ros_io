@@ -17,6 +17,11 @@ invalid() {
    $GZ_PARTITION != *[[:space:]~@]* && $GZ_PARTITION != *//* &&
    $GZ_PARTITION != *:=* && ${#GZ_PARTITION} -le 65535 ]] || invalid GZ_PARTITION
 
+profile=$FASTRTPS_DEFAULT_PROFILES_FILE
+[[ -f $profile && -r $profile ]] || invalid FASTRTPS_DEFAULT_PROFILES_FILE
+digest=$(sha256sum < "$profile") || invalid FASTRTPS_DEFAULT_PROFILES_FILE
+[[ ${digest%% *} == 9c3a3dafbc00d59785bfce74e117b0c60f3715237561ba6f2e7bceb64aaee525 ]] || invalid FASTRTPS_DEFAULT_PROFILES_FILE
+
 if (( $# )); then
     exec /ros_entrypoint.sh "$@"
 fi

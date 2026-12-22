@@ -21,7 +21,8 @@ class SidecarTest(unittest.TestCase):
         harness = 'exec() { echo "$@"; env; exit 0; }; source "$0"'
         return subprocess.run(
             ["bash", "-c", harness, script], capture_output=True, text=True,
-            env={"PATH": os.defpath, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"), **env},
+            env={"PATH": os.defpath, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
+                 "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml"), **env},
         )
 
     def test_defaults_and_override(self):
@@ -74,6 +75,17 @@ class SidecarTest(unittest.TestCase):
         network = compose["networks"]["default"]
         self.assertTrue(network["internal"])
         self.assertEqual(network["labels"]["owner"], "gazebo_ros_io-2")
+
+    def test_profile_required(self):
+        with tempfile.NamedTemporaryFile() as profile:
+            xml = (SIDE / "fastdds.xml").read_bytes()
+            profile.write(xml.replace(b"false", b"true"))
+            profile.flush()
+            for path in ("", "/missing", profile.name):
+                with self.subTest(path=path):
+                    result = self.invoke(FASTRTPS_DEFAULT_PROFILES_FILE=path)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE", result.stderr)
 
     def test_image(self):
         dockerfile = SIDE / "Dockerfile"
