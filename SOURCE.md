@@ -1,7 +1,7 @@
 # Planned migration from Gazebo
 
 All paths below refer to [gazebo at de9ff0dccd2a0503165ae23f823edd250e8b4093](https://github.com/ycpss91255-lab/gazebo/tree/de9ff0dccd2a0503165ae23f823edd250e8b4093).
-This scaffold contains no migrated runtime. The [Claude evaluation](https://github.com/ycpss91255-lab/gazebo/blob/de9ff0dccd2a0503165ae23f823edd250e8b4093/doc/evaluation/ros-io-split-claude.md)
+The [Claude evaluation](https://github.com/ycpss91255-lab/gazebo/blob/de9ff0dccd2a0503165ae23f823edd250e8b4093/doc/evaluation/ros-io-split-claude.md)
 and [Codex evaluation from PR #59](https://github.com/ycpss91255-lab/gazebo/blob/de9ff0dccd2a0503165ae23f823edd250e8b4093/doc/evaluation/ros-io-split-codex.md)
 tested earlier revisions. They support using Gazebo Transport between Harmonic and a separate Jazzy layer.
 
@@ -51,3 +51,10 @@ Update `README.md`, `doc/README.zh-TW.md`, `doc/README.zh-CN.md`, `doc/README.ja
 Record the changed boundary in `doc/adr/0003-python-output.md` or a successor. Preserve historical changelogs, evaluations and verification evidence.
 
 Generic template examples in `config/.gitkeep`, registry names in `script/ci/privacy_check.py` and `test/ci/test_privacy_check.py`, and the native Python probe in `test/integration/camera_output_driver.py` have no ROS runtime to migrate.
+
+## Sidecar transport profile
+
+`sidecar/fastdds.xml` copies the Isaac UDPv4 profile from
+`doc/evaluation/evidence/ros-io-split-claude/scripts/fastdds.xml` at the Gazebo revision above.
+The XML comment was removed. The original credits the
+[Isaac Sim 6.2 ROS installation guide](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/install_ros.html).

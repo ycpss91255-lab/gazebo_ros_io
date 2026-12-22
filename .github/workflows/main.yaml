@@ -41,6 +41,8 @@ jobs:
         run: exit 1
       - name: Test CI workflow
         run: python3 test/integration/ci_rollup_test.py -v
+      - name: Test sidecar configuration and isolation
+        run: python3 test/unit/sidecar_test.py -v
 
   call-docker-build:
     needs: workflow-test

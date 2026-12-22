@@ -1,0 +1,85 @@
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SIDE = ROOT / "sidecar"
+IDENTITY = dict(ROS_DOMAIN_ID="81", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
+                GZ_PARTITION="test-run", GZ_IP="127.0.0.1")
+
+
+class SidecarTest(unittest.TestCase):
+    def invoke(self, **env):
+        script = SIDE / "start.sh"
+        self.assertTrue(script.is_file())
+        harness = 'exec() { echo "$@"; env; exit 0; }; source "$0"'
+        return subprocess.run(
+            ["bash", "-c", harness, script], capture_output=True, text=True,
+            env={"PATH": os.defpath, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"), **env},
+        )
+
+    def test_defaults_and_override(self):
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for key, value in dict(IDENTITY, ROS_DOMAIN_ID="73", GZ_PARTITION="gazebo_ros_io").items():
+            self.assertIn(f"{key}={value}", result.stdout.splitlines())
+        with tempfile.NamedTemporaryFile() as config:
+            config.write(b"[]\n")
+            config.flush()
+            result = self.invoke(**dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET"),
+                                 GZ_BRIDGE_CONFIG=config.name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET", result.stdout)
+            self.assertIn("/ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:=" + config.name,
+                          result.stdout)
+
+    def test_fail_closed(self):
+        for key, values in {
+            "ROS_DOMAIN_ID": ["", "0", "01", "-1", "233", "abc"],
+            "GZ_PARTITION": ["", "/", "a//b", "a b", "a~", "@", "a:=b", "default"],
+            "GZ_IP": ["", "invalid"],
+            "ROS_AUTOMATIC_DISCOVERY_RANGE": ["", "SYSTEM_DEFAULT", "OFF", "subnet"],
+            "GZ_BRIDGE_CONFIG": ["", "/missing"],
+        }.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    result = self.invoke(**dict(IDENTITY, **{key: value}))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(key, result.stderr)
+        for key in IDENTITY:
+            partial = IDENTITY.copy()
+            del partial[key]
+            self.assertNotEqual(self.invoke(**partial).returncode, 0)
+
+    def test_image(self):
+        dockerfile = SIDE / "Dockerfile"
+        self.assertTrue(dockerfile.exists())
+        source = dockerfile.read_text()
+        self.assertRegex(source, r"^FROM ros:jazzy-ros-base@sha256:[a-f0-9]{64}\n")
+        self.assertIn("ros-jazzy-ros-gz-bridge", source)
+        self.assertIn('ENTRYPOINT ["bash", "/bridge/start.sh"]', source)
+        self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml", source)
+        profile = ET.parse(SIDE / "fastdds.xml")
+        self.assertEqual([t.text for t in profile.findall(".//{*}type")], ["UDPv4"])
+        self.assertEqual(profile.findtext(".//{*}useBuiltinTransports"), "false")
+
+    def test_contract(self):
+        path = SIDE / "bridge.yaml"
+        self.assertTrue(path.exists())
+        rules = yaml.safe_load(path.read_text())
+        self.assertCountEqual([r["ros_topic_name"] for r in rules], [
+            "/clock", "/joint_states", "/camera/image", "/camera/camera_info",
+            "/depth", "/scan", "/points", "/imu", "/tf", "/cmd_vel"])
+        for rule in rules:
+            self.assertEqual(rule["direction"], "ROS_TO_GZ" if rule["ros_topic_name"] == "/cmd_vel"
+                             else "GZ_TO_ROS")
+
+
+if __name__ == "__main__":
+    unittest.main()
