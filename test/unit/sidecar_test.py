@@ -31,7 +31,7 @@ class SidecarTest(unittest.TestCase):
         for key, value in dict(IDENTITY, ROS_DOMAIN_ID="73", GZ_PARTITION="gazebo_ros_io").items():
             self.assertIn(f"{key}={value}", result.stdout.splitlines())
         with tempfile.NamedTemporaryFile() as config:
-            config.write(b"[]\n")
+            config.write(b"- topic_name: /other\n  ros_type_name: rosgraph_msgs/msg/Clock\n  gz_type_name: gz.msgs.Clock\n")
             config.flush()
             result = self.invoke(**dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET"),
                                  GZ_BRIDGE_CONFIG=config.name)
@@ -86,6 +86,17 @@ class SidecarTest(unittest.TestCase):
                     result = self.invoke(FASTRTPS_DEFAULT_PROFILES_FILE=path)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE", result.stderr)
+
+    def test_invalid_rules(self):
+        valid = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        for rules in ([], {}, [valid, {"topic_name": "/other"}],
+                      [dict(valid, ros_type_name=" ")], [dict(valid, gz_type_name=None)]):
+            with self.subTest(rules=rules), tempfile.NamedTemporaryFile(mode="w") as config:
+                yaml.safe_dump(rules, config)
+                config.flush()
+                result = self.invoke(GZ_BRIDGE_CONFIG=config.name)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("GZ_BRIDGE_CONFIG", result.stderr)
 
     def test_image(self):
         dockerfile = SIDE / "Dockerfile"

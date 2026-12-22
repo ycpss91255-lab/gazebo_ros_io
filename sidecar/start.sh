@@ -28,4 +28,5 @@ fi
 
 config=${GZ_BRIDGE_CONFIG-/bridge/bridge.yaml}
 [[ -f $config && -r $config && -s $config ]] || invalid GZ_BRIDGE_CONFIG
+python3 "$(dirname "$0")/validate.py" "$config" || invalid GZ_BRIDGE_CONFIG
 exec /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$config"
