@@ -18,7 +18,15 @@ class RollupTest(unittest.TestCase):
     def test_docker_build_does_not_suppress_command_failures(self):
         dockerfile = (self.root / "Dockerfile").read_text()
         instructions = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
-        self.assertFalse([line for line in instructions if "|| true" in line])
+        self.assertNotRegex("\n".join(instructions), r"\|\|\s*(?:true|:)(?=\s|[;&|)]|$)")
+
+    def test_no_continue_on_error(self):
+        for name, job in self.jobs.items():
+            with self.subTest(job=name):
+                self.assertNotIn("continue-on-error", job)
+            for index, step in enumerate(job.get("steps", [])):
+                with self.subTest(job=name, step=index):
+                    self.assertNotIn("continue-on-error", step)
 
     def test_rollup_needs_every_other_job(self):
         self.assertIn("ci-rollup", self.jobs)
@@ -69,21 +77,23 @@ class RollupTest(unittest.TestCase):
         step = self.jobs["ci-rollup"]["steps"][0]
         self.assertEqual(step["env"]["NEEDS"], "${{ toJSON(needs) }}")
         cases = [
-            ("refs/pull/1/merge", "success", "skipped", 0),
-            ("refs/pull/1/merge", "success", "failure", 1),
-            ("refs/pull/1/merge", "failure", "skipped", 1),
-            ("refs/pull/1/merge", "cancelled", "skipped", 1),
-            ("refs/pull/1/merge", "skipped", "skipped", 1),
-            ("refs/tags/v1.0.0", "success", "success", 0),
-            ("refs/tags/v1.0.0", "success", "skipped", 1),
-            ("refs/tags/v1.0.0", "success", "cancelled", 1),
+            ("refs/pull/1/merge", "success", "success", "skipped", 0),
+            ("refs/pull/1/merge", "success", "success", "failure", 1),
+            ("refs/pull/1/merge", "success", "success", "cancelled", 1),
+            ("refs/tags/v1.0.0", "success", "success", "success", 0),
+            ("refs/tags/v1.0.0", "success", "success", "skipped", 1),
+            ("refs/tags/v1.0.0", "success", "success", "cancelled", 1),
         ]
-        for ref, build_result, release_result, expected in cases:
-            with self.subTest(ref=ref, build=build_result, release=release_result):
+        for result in ("failure", "cancelled", "skipped"):
+            cases.append(("refs/pull/1/merge", result, "success", "skipped", 1))
+            cases.append(("refs/pull/1/merge", "success", result, "skipped", 1))
+
+        for ref, workflow, build, release, expected in cases:
+            with self.subTest(ref=ref, workflow=workflow, build=build, release=release):
                 needs = {
-                    "call-docker-build": {"result": build_result},
-                    "call-release": {"result": release_result},
-                    "workflow-test": {"result": "success"},
+                    "call-docker-build": {"result": build},
+                    "call-release": {"result": release},
+                    "workflow-test": {"result": workflow},
                 }
                 result = subprocess.run(
                     ["bash", "-c", step["run"]],
