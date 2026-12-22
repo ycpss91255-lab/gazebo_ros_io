@@ -38,13 +38,29 @@ GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 | 发布 | `/depth`, `/scan`, `/points`, `/imu` | 场景中已有传感器的数据 |
 | 发布 | TF (`/tf`) | 场景可提供的坐标系变换 |
 | 订阅 | `/cmd_vel` | 移动底盘的速度指令 |
+| 订阅 | `/joint_command` | 按名称指定关节，根据驱动模式发送位置、速度或力矩／力目标值。跳过被动关节。 |
+
+## /joint_command
+
+将 `GZ_JOINT_MAP` 设为挂载的 JSON 路径即可启动 Rust/r2r 订阅端，并在启动时为默认或 `GZ_BRIDGE_CONFIG` 指定的配置添加 `std_msgs/msg/Float64` → `gz.msgs.Double` 规则。未设置时只启动桥接器。使用非空的 `joint_command` 传感器字段数组，名称与 Gazebo 绝对话题各自不可重复。路径各段限 ASCII 字母、数字、下划线和连字符。保留 ROS 命名空间 `/joint_command`。世界中须配置对应控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
+
+发送 `sensor_msgs/msg/JointState` 时名称不可重复，各数组须为空或与 `name` 等长。每个关节只填对应模式的字段，混合模式的其他位置填 NaN。NaN 或省略关节会保留目标。映射错误时停止启动，指令错误时记录并拒绝整条消息。驱动端负责限制数值。控制器会维持指令，停止施力须明确发送零。
+
+```json
+[
+  {"name":"arm","mode":"position","topic":"/model/rig/joint/arm/0/cmd_pos"},
+  {"name":"wheel","mode":"velocity","topic":"/model/rig/joint/wheel/cmd_vel"},
+  {"name":"hub","mode":"effort","topic":"/model/rig/joint/hub/cmd_force"}
+]
+```
+
+```sh
+docker run --rm --network host --ipc=none -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json gazebo_ros_io:bridge
+GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/joints.sh
+```
 
 ## PLANNED
 
-配置文件自动生成和 Rust/r2r 关节适配器仍在规划中。
-
-| 方向 | 话题或数据流 | 用途 |
-| --- | --- | --- |
-| 订阅 | `/joint_command` | 按名称指定关节，根据驱动模式发送位置、速度或力矩／力目标值。跳过被动关节。 |
+根据场景中的传感器信息自动生成桥接 YAML 配置文件的功能仍在规划中。
 
 [迁移计划](../SOURCE.md) · [许可证 (Apache-2.0)](../LICENSE)

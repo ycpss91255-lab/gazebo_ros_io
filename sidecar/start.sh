@@ -13,5 +13,22 @@ fi
 
 config=${GZ_BRIDGE_CONFIG-/bridge/bridge.yaml}
 [[ -f $config && -r $config && -s $config ]] || bridge_invalid GZ_BRIDGE_CONFIG
+if [[ -v GZ_JOINT_MAP ]]; then
+    [[ -f $GZ_JOINT_MAP && -r $GZ_JOINT_MAP ]] || bridge_invalid GZ_JOINT_MAP
+    work=$(mktemp -d)
+    cp -- "$GZ_JOINT_MAP" "$work/map.json"
+    export GZ_JOINT_MAP="$work/map.json"
+    /ros_entrypoint.sh joint-command --bridge > "$work/commands.json"
+    /ros_entrypoint.sh python3 /bridge/validate.py "$config" "$work/commands.json" > "$work/merged.yaml"
+    /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$work/merged.yaml" &
+    bridge=$!
+    /ros_entrypoint.sh joint-command &
+    node=$!
+    trap 'kill "$bridge" "$node" 2>/dev/null || true' EXIT
+    trap 'exit 143' TERM INT
+    wait -n
+    echo "Unexpected joint node or bridge exit" >&2
+    exit 1
+fi
 /ros_entrypoint.sh python3 "$(dirname "$0")/validate.py" "$config" || bridge_invalid GZ_BRIDGE_CONFIG
 exec /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$config"

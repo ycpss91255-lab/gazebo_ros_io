@@ -38,13 +38,29 @@ The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for ha
 | Publish | `/depth`, `/scan`, `/points`, `/imu` | Data from sensors present in the scene |
 | Publish | TF (`/tf`) | Frame transforms available in the scene |
 | Subscribe | `/cmd_vel` | Velocity commands for a mobile base |
+| Subscribe | `/joint_command` | Named joint targets by drive mode (position, velocity or effort). Skip passive joints. |
+
+## /joint_command
+
+Set `GZ_JOINT_MAP` to a mounted JSON file to start the Rust/r2r subscriber and merge `std_msgs/msg/Float64` → `gz.msgs.Double` rules into a temporary copy of the default or `GZ_BRIDGE_CONFIG` file. Leave it unset for bridge-only operation. Use a nonempty array of `joint_command` sensor fields with unique names and unique absolute Gazebo topics. Each path segment accepts letters (ASCII), digits, underscores and hyphens. Reserve the ROS namespace `/joint_command` for this adapter. Install matching controllers in the world. ApplyJointForce requires `/model/<model>/joint/<joint>/cmd_force`.
+
+Send `sensor_msgs/msg/JointState` with unique names. Each array is empty or as long as `name`. Supply only the mapped field for each joint. Use NaN for unused slots in mixed arrays. NaN or an omitted joint leaves its target unchanged. Invalid maps stop startup. Invalid messages are logged and rejected as a whole. The driver owns limits. Controllers retain commands, including effort, so send zero explicitly to stop applying torque.
+
+```json
+[
+  {"name":"arm","mode":"position","topic":"/model/rig/joint/arm/0/cmd_pos"},
+  {"name":"wheel","mode":"velocity","topic":"/model/rig/joint/wheel/cmd_vel"},
+  {"name":"hub","mode":"effort","topic":"/model/rig/joint/hub/cmd_force"}
+]
+```
+
+```sh
+docker run --rm --network host --ipc=none -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json gazebo_ros_io:bridge
+GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/joints.sh
+```
 
 ## PLANNED
 
-Generated configuration and a Rust/r2r joint adapter are planned.
-
-| Direction | Topic or stream | Purpose |
-| --- | --- | --- |
-| Subscribe | `/joint_command` | Named joint targets by drive mode (position, velocity or effort). Skip passive joints. |
+Automatic generation of bridge YAML from scene sensors is planned.
 
 [Migration plan](SOURCE.md) · [License (Apache-2.0)](LICENSE)

@@ -38,13 +38,29 @@ GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 | 配信 | `/depth`, `/scan`, `/points`, `/imu` | シーンに存在するセンサーのデータ |
 | 配信 | TF (`/tf`) | シーンから取得できる座標系の変換 |
 | 購読 | `/cmd_vel` | 移動台車の速度指令 |
+| 購読 | `/joint_command` | 関節名を指定し、駆動モードに応じて位置、速度、力またはトルクの目標値を送信。受動関節は除外。 |
+
+## /joint_command
+
+マウントした JSON のパスを `GZ_JOINT_MAP` に設定すると、Rust/r2r の購読ノードが起動し、既定または `GZ_BRIDGE_CONFIG` で指定した設定に `std_msgs/msg/Float64` → `gz.msgs.Double` の規則が加わります。未設定時はブリッジのみ起動します。`joint_command` センサーのフィールドを空でない配列で指定します。名前と Gazebo の絶対トピックはそれぞれ一意とし、パスの各要素には ASCII 英数字、下線、ハイフンを使います。ROS の `/joint_command` 名前空間を予約し、ワールドに対応するコントローラーを配置します。ApplyJointForce のトピックは `/model/<model>/joint/<joint>/cmd_force` 固定です。
+
+`sensor_msgs/msg/JointState` の名前は重複させず、各配列は空または `name` と同じ長さにします。関節ごとに対応するモードの値だけを指定し、混在する配列の未使用部分には NaN を入れます。NaN と省略した関節は目標を維持します。マップが不正なら起動を中止し、不正な指令はログに記録してメッセージ全体を拒否します。上限はドライバー側で管理します。コントローラーは指令を保持するため、力を解除するにはゼロを送信してください。
+
+```json
+[
+  {"name":"arm","mode":"position","topic":"/model/rig/joint/arm/0/cmd_pos"},
+  {"name":"wheel","mode":"velocity","topic":"/model/rig/joint/wheel/cmd_vel"},
+  {"name":"hub","mode":"effort","topic":"/model/rig/joint/hub/cmd_force"}
+]
+```
+
+```sh
+docker run --rm --network host --ipc=none -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json gazebo_ros_io:bridge
+GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/joints.sh
+```
 
 ## PLANNED
 
-設定の自動生成と Rust/r2r の関節アダプターは計画中です。
-
-| 方向 | トピックまたはストリーム | 用途 |
-| --- | --- | --- |
-| 購読 | `/joint_command` | 関節名を指定し、駆動モードに応じて位置、速度、力またはトルクの目標値を送信。受動関節は除外。 |
+シーン内のセンサー情報からブリッジ設定の YAML を自動生成する機能は計画中です。
 
 [移行計画](../SOURCE.md) · [ライセンス (Apache-2.0)](../LICENSE)

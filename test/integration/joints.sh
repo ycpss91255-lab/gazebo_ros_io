@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${GZ_IMAGE:?Set GZ_IMAGE to a local simulator image}"
+docker image inspect "$GZ_IMAGE" >/dev/null
+id="joint-$(cat /proc/sys/kernel/random/uuid)"
+image="gazebo_ros_io-3:$id"
+label=owner=gazebo_ros_io-3
+cleanup() {
+    local status=$?
+    set +e
+    for name in "$id-invalid" "$id-probe" "$id-bridge" "$id"; do
+        if docker container inspect "$name" >/dev/null 2>&1; then
+            if ((status)); then docker logs --tail 25 "$name"; fi
+            docker container rm -f "$name" || status=1
+        fi
+    done
+    if docker image inspect "$image" >/dev/null 2>&1; then
+        docker image rm "$image" || status=1
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+docker build --label "$label" -t "$image" ../../sidecar
+run=(docker run --pull never --label "$label" --init)
+if timeout 15 "${run[@]}" --name "$id-invalid" --network none --ipc=none \
+    -e GZ_JOINT_MAP=/bridge/bridge.yaml "$image"; then
+    exit 1
+fi
+docker logs "$id-invalid" 2>&1 | grep -F 'at line 1 column'
+"${run[@]}" -d --name "$id" --network none -v "$PWD/joints.sdf:/fixtures/world.sdf:ro" \
+    -e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+    -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1 -e GZ_WORLD=/fixtures/world.sdf \
+    -e GZ_RUN=1 "$GZ_IMAGE" gz-up headless
+run+=(--network "container:$id" --ipc=none)
+"${run[@]}" -d --name "$id-bridge" -v "$PWD/joints.json:/map.json:ro" \
+    -v "$PWD/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml \
+    -e GZ_JOINT_MAP=/map.json "$image"
+"${run[@]}" --name "$id-probe" -v "$PWD/joints.py:/probe.py:ro" "$image" python3 -u /probe.py
+docker logs "$id-bridge" 2>&1 | grep -F 'Rejected /joint_command: missing Position for arm'
