@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -12,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[2]
 SIDE = ROOT / "sidecar"
 IDENTITY = dict(ROS_DOMAIN_ID="81", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
                 GZ_PARTITION="test-run", GZ_IP="127.0.0.1")
+
+
+class JointLockfileTest(unittest.TestCase):
+    def test_r2r_versions(self):
+        with (SIDE / "joint/Cargo.lock").open("rb") as lock:
+            packages = tomllib.load(lock)["package"]
+        names = ["r2r", "r2r_actions", "r2r_common", "r2r_macros", "r2r_msg_gen", "r2r_rcl"]
+        actual = [(p["name"], p["version"]) for p in packages if p["name"].startswith("r2r")]
+        self.assertCountEqual(actual, [(name, "0.9.5") for name in names])
 
 
 class RendererTest(unittest.TestCase):
