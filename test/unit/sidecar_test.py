@@ -31,6 +31,7 @@ class RendererTest(unittest.TestCase):
         for request, actual, success in [
             (None, software, True), ("software", software, True),
             ("d3d12", hardware, True), (None, hardware, False),
+            ("d3d12", "D3D12 (Microsoft Basic Render Driver)", False),
             ("d3d12", software, False), ("d3d12", "Mesa D3D12 (GPU)", False),
             ("d3d12", "D3D12 GPU", False), ("software", "softpipe", False),
         ]:

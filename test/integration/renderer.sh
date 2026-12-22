@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 IT_RENDERER=${IT_RENDERER-software}
 case "$IT_RENDERER" in
     software) renderer_prefix='llvmpipe (' ;;
@@ -11,11 +12,11 @@ check_renderer() {
             sub(/^.*GL_RENDERER[[:space:]]*=[[:space:]]*/, "")
             print "Gazebo GL_RENDERER = " $0
             found = 1
-            if (index($0, prefix) != 1) mismatch = 1
+            if (index($0, prefix) != 1 || tolower($0) ~ /microsoft basic render driver/) mismatch = 1
         }
         END {
             if (!found || mismatch) {
-                print "Expected Ogre2 GL_RENDERER starting with " prefix > "/dev/stderr"
+                print "WARP excluded. Expected Ogre2 GL_RENDERER starting with " prefix > "/dev/stderr"
                 exit 1
             }
         }

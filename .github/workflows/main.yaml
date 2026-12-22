@@ -44,7 +44,7 @@ jobs:
       - name: Test sidecar configuration and isolation
         run: python3 test/unit/sidecar_test.py -v
       - name: Lint bridge scripts
-        run: shellcheck -S warning sidecar/*.sh test/integration/run.sh
+        run: shellcheck -S warning sidecar/*.sh test/integration/*.sh
 
   call-docker-build:
     needs: workflow-test
