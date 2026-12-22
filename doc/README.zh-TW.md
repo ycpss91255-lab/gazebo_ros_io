@@ -26,6 +26,8 @@ docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
 ```
 
+預設為 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 環境中，可設定 `IT_RENDERER=d3d12` 啟用硬體算繪。測試會印出 Gazebo 的 Ogre2 算繪器。選項無效、找不到算繪器名稱或名稱與設定不符時，測試會失敗。
+
 ## 已驗證的 ROS 主題
 
 | 方向 | 主題或資料流 | 用途 |

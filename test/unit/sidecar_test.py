@@ -14,6 +14,47 @@ IDENTITY = dict(ROS_DOMAIN_ID="81", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
                 GZ_PARTITION="test-run", GZ_IP="127.0.0.1")
 
 
+class RendererTest(unittest.TestCase):
+    def check_log(self, request, log):
+        env = os.environ.copy()
+        env.pop("IT_RENDERER", None)
+        if request is not None:
+            env["IT_RENDERER"] = request
+        return subprocess.run(
+            ["bash", "-ec", "source ./renderer.sh; check_renderer"],
+            cwd=ROOT / "test/integration", env=env, text=True,
+            input=log, capture_output=True)
+
+    def test_renderer_matches_request(self):
+        software = "llvmpipe (LLVM 20.1.2, 256 bits)"
+        hardware = "D3D12 (GPU)"
+        for request, actual, success in [
+            (None, software, True), ("software", software, True),
+            ("d3d12", hardware, True), (None, hardware, False),
+            ("d3d12", software, False), ("d3d12", "Mesa D3D12 (GPU)", False),
+            ("d3d12", "D3D12 GPU", False), ("software", "softpipe", False),
+        ]:
+            with self.subTest(request=request, actual=actual):
+                result = self.check_log(request, f"10:57:50: GL_RENDERER = {actual}\n")
+                self.assertIn(actual, result.stdout)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def test_missing_or_conflicting_renderer(self):
+        for log in ["", "GL_VENDOR = D3D12 (GPU)\n", "GL_RENDERER = \n",
+                    "GL_RENDERER = D3D12 (GPU)\nGL_RENDERER = llvmpipe (LLVM)\n"]:
+            with self.subTest(log=log):
+                result = self.check_log("d3d12", log)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("GL_RENDERER", result.stderr)
+
+    def test_invalid_selection(self):
+        for request in ["", "auto", "D3D12"]:
+            with self.subTest(request=request):
+                result = self.check_log(request, "GL_RENDERER = llvmpipe (LLVM)\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("IT_RENDERER", result.stderr)
+
+
 class SidecarTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

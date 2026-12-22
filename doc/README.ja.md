@@ -26,6 +26,8 @@ docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
 ```
 
+既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
+
 ## 検証済みの ROS トピック
 
 | 方向 | トピックまたはストリーム | 用途 |

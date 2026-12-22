@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+source ./renderer.sh
+files=(-f bridge.compose.yaml)
+if [[ $IT_RENDERER == d3d12 ]]; then files+=(-f d3d12.compose.yaml); fi
 : "${GZ_IMAGE:?Set GZ_IMAGE to a locally available simulator image}"
 docker image inspect "$GZ_IMAGE" >/dev/null
 export COMPOSE_PROJECT_NAME
@@ -8,7 +11,7 @@ COMPOSE_PROJECT_NAME="gz-io-$(cat /proc/sys/kernel/random/uuid)"
 export BRIDGE_IMAGE="gazebo_ros_io-2:$COMPOSE_PROJECT_NAME"
 export TEST_DOMAIN=81
 compose() {
-    docker compose -f bridge.compose.yaml "$@"
+    docker compose "${files[@]}" "$@"
 }
 cleanup() {
     local status=$?
@@ -53,4 +56,9 @@ node = rclpy.create_node("transport")
 segments = glob.glob("/dev/shm/fastrtps_*")
 assert os.path.isdir("/dev/shm") and not segments, segments
 '
-compose up --pull never --exit-code-from probe --timeout 5
+status=0
+compose up --pull never --exit-code-from probe --timeout 5 || status=$?
+sim=$(compose ps -aq sim)
+sim_home=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$sim" | sed -n 's/^HOME=//p')
+docker cp "$sim:${sim_home:?Missing simulator HOME}/.gz/rendering/ogre2.log" - | tar -xO | check_renderer
+exit "$status"

@@ -26,6 +26,8 @@ Run from the repository root with a local simulator image providing `gz-up headl
 GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
 ```
 
+The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
+
 ## Verified ROS topics
 
 | Direction | Topic or stream | Purpose |

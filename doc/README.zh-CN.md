@@ -26,6 +26,8 @@ docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
 ```
 
+默认为 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 环境中，可设置 `IT_RENDERER=d3d12` 启用硬件渲染。测试会输出 Gazebo 的 Ogre2 渲染器。选项无效、找不到渲染器名称或名称与设置不符时，测试会失败。
+
 ## 已验证的 ROS 话题
 
 | 方向 | 话题或数据流 | 用途 |
