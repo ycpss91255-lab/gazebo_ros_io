@@ -2,7 +2,7 @@
 
 [English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md)
 
-Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスを `GZ_BRIDGE_CONFIG` に指定します。
+Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
 
 Gazebo がチェックアウトごとに確保したドメインを含む 4 項目をそのまま各コンテナに渡します。すべて未設定の場合のみ以下の既定値を使います。シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
 
@@ -20,10 +20,10 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-`gz-up headless` が使えるローカルイメージを指定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+ROS を含まず `gz-up headless` が使えるローカルの OSRF Harmonic イメージのタグを `GZ_IMAGE` に指定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
 
 ```sh
-GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 ```
 
 既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
@@ -41,7 +41,7 @@ GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
 
 ## PLANNED
 
-ROS を含まないシミュレーターイメージ、設定の自動生成、Rust/r2r の関節アダプターは計画中です。
+設定の自動生成と Rust/r2r の関節アダプターは計画中です。
 
 | 方向 | トピックまたはストリーム | 用途 |
 | --- | --- | --- |

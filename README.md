@@ -2,7 +2,7 @@
 
 [繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md)
 
-The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic over the host network. The bundled YAML matches the integration world. To replace it, mount a complete YAML file and set `GZ_BRIDGE_CONFIG` to its container path before startup.
+The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic over the host network. The bundled YAML matches the integration world. To replace it, mount a complete YAML file in the sidecar and set `GZ_BRIDGE_CONFIG` there to its container path.
 
 Pass all four settings from Gazebo unchanged to each participant, including the domain reserved for the checkout. The defaults below apply only when all four are unset. Choose a distinct domain (1–232) and partition per simulation. Only explicit `SUBNET` enables wider ROS discovery. Gazebo stays on loopback.
 
@@ -20,10 +20,10 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-Run from the repository root with a local simulator image providing `gz-up headless`. The test never pulls the simulator.
+From the repository root, set `GZ_IMAGE` to the tag of a local ROS-free OSRF Harmonic image with `gz-up headless`. The test never pulls the simulator.
 
 ```sh
-GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 ```
 
 The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
@@ -41,7 +41,7 @@ The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for ha
 
 ## PLANNED
 
-The ROS-free simulator image, generated configuration and Rust/r2r joint adapter are planned.
+Generated configuration and a Rust/r2r joint adapter are planned.
 
 | Direction | Topic or stream | Purpose |
 | --- | --- | --- |

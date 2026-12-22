@@ -14,13 +14,11 @@ services:
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
       GZ_PARTITION: gazebo_ros_io
       GZ_IP: 127.0.0.1
-      FASTRTPS_DEFAULT_PROFILES_FILE: /fixtures/fastdds.xml
       GZ_WORLD: /fixtures/world.sdf
       GZ_RUN: "1"
       GZ_SIM_EXTRA_ARGS: --headless-rendering
       LIBGL_ALWAYS_SOFTWARE: "1"
     volumes:
-      - ../../sidecar/fastdds.xml:/fixtures/fastdds.xml:ro
       - ./world.sdf:/fixtures/world.sdf:ro
   bridge:
     ipc: none

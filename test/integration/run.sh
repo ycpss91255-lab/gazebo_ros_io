@@ -4,8 +4,12 @@ cd "$(dirname "$0")"
 source ./renderer.sh
 files=(-f bridge.compose.yaml)
 if [[ $IT_RENDERER == d3d12 ]]; then files+=(-f d3d12.compose.yaml); fi
-: "${GZ_IMAGE:?Set GZ_IMAGE to a locally available simulator image}"
-docker image inspect "$GZ_IMAGE" >/dev/null
+: "${GZ_IMAGE:?Set GZ_IMAGE to a local ROS-free OSRF Harmonic simulator image}"
+docker run --rm --pull never --label owner=gazebo_ros_io-2 --network none --entrypoint bash "$GZ_IMAGE" -ec '
+    if [[ -d /opt/ros ]] || ! dpkg-query -W -f="\${Status}" gz-harmonic 2>/dev/null | grep -Fxq "install ok installed"; then
+        echo "GZ_IMAGE must be a ROS-free OSRF Harmonic simulator image with gz-harmonic installed." >&2
+        exit 1
+    fi'
 export COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME="gz-io-$(cat /proc/sys/kernel/random/uuid)"
 export BRIDGE_IMAGE="gazebo_ros_io-2:$COMPOSE_PROJECT_NAME"

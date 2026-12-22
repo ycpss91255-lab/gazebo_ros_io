@@ -2,7 +2,7 @@
 
 [English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [日本語](../doc/README.ja.md)
 
-Jazzy 边车容器通过主机网络运行 `ros_gz_bridge`，与 Gazebo Harmonic 通信。内置 YAML 对应集成测试场景。如需替换，请在启动前挂载完整的 YAML，并将 `GZ_BRIDGE_CONFIG` 设为容器内的路径。
+Jazzy 边车容器通过主机网络运行 `ros_gz_bridge`，与 Gazebo Harmonic 通信。内置 YAML 对应集成测试场景。如需替换，请在启动前挂载完整的 YAML，并仅在边车容器中将 `GZ_BRIDGE_CONFIG` 设为容器内的路径。
 
 请将 Gazebo 的四项设置原样传给各容器，包括为该工作目录保留的域。仅在四项均未设置时才使用以下默认值。每个仿真应使用不同的域（1–232）和分区。只有显式指定 `SUBNET` 才会扩大 ROS 发现范围，Gazebo 仍使用回环接口。
 
@@ -20,10 +20,10 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-在仓库根目录指定支持 `gz-up headless` 的本地镜像并运行测试。测试不会下载仿真器镜像。
+在仓库根目录运行测试，将 `GZ_IMAGE` 设为不含 ROS 且支持 `gz-up headless` 的本地 OSRF Harmonic 镜像标签。测试不会下载仿真器镜像。
 
 ```sh
-GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
 ```
 
 默认为 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 环境中，可设置 `IT_RENDERER=d3d12` 启用硬件渲染。测试会输出 Gazebo 的 Ogre2 渲染器。选项无效、找不到渲染器名称或名称与设置不符时，测试会失败。
@@ -41,7 +41,7 @@ GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/run.sh
 
 ## PLANNED
 
-不含 ROS 的仿真器镜像、配置文件自动生成和 Rust/r2r 关节适配器仍在规划中。
+配置文件自动生成和 Rust/r2r 关节适配器仍在规划中。
 
 | 方向 | 话题或数据流 | 用途 |
 | --- | --- | --- |
