@@ -17,7 +17,7 @@ GZ_IP=127.0.0.1
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --label owner=gazebo_ros_io-2 --network host --ipc=none gazebo_ros_io:bridge
+docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
 在仓库根目录指定支持 `gz-up headless` 的本地镜像并运行测试。测试不会下载仿真器镜像。

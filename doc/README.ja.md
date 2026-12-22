@@ -17,7 +17,7 @@ GZ_IP=127.0.0.1
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --label owner=gazebo_ros_io-2 --network host --ipc=none gazebo_ros_io:bridge
+docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
 `gz-up headless` が使えるローカルイメージを指定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。

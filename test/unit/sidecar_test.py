@@ -61,6 +61,9 @@ class SidecarTest(unittest.TestCase):
         dockerfile = SIDE / "Dockerfile"
         self.assertTrue(dockerfile.exists())
         source = dockerfile.read_text()
+        self.assertNotIn("owner=gazebo_ros_io-2", source)
+        runner = (ROOT / "test/integration/run.sh").read_text()
+        self.assertIn("docker build --label owner=gazebo_ros_io-2", runner)
         self.assertRegex(source, r"^FROM ros:jazzy-ros-base@sha256:[a-f0-9]{64}\n")
         self.assertIn("ros-jazzy-ros-gz-bridge", source)
         self.assertIn('ENTRYPOINT ["bash", "/bridge/start.sh"]', source)

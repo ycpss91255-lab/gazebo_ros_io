@@ -17,7 +17,7 @@ Use the image’s UDPv4 profile and `--ipc=none` on both ROS containers. Jazzy a
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --label owner=gazebo_ros_io-2 --network host --ipc=none gazebo_ros_io:bridge
+docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
 Run from the repository root with a local simulator image providing `gz-up headless`. The test never pulls the simulator.
