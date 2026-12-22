@@ -1,0 +1,38 @@
+x-common: &common
+  labels:
+    owner: gazebo_ros_io-2
+  network_mode: host
+  init: true
+  pull_policy: never
+  environment: &identity
+    ROS_DOMAIN_ID: ${TEST_DOMAIN:?}
+    ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+    GZ_PARTITION: ${COMPOSE_PROJECT_NAME:?}
+    GZ_IP: 127.0.0.1
+
+services:
+  sim:
+    <<: *common
+    image: ${GZ_IMAGE:?}
+    command: ["gz-up", "headless"]
+    environment:
+      <<: *identity
+      FASTRTPS_DEFAULT_PROFILES_FILE: /fixtures/fastdds.xml
+      GZ_WORLD: /fixtures/world.sdf
+      GZ_RUN: "1"
+      GZ_SIM_EXTRA_ARGS: --headless-rendering
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    volumes:
+      - ../../sidecar/fastdds.xml:/fixtures/fastdds.xml:ro
+      - ./world.sdf:/fixtures/world.sdf:ro
+  bridge:
+    ipc: none
+    <<: *common
+    image: ${BRIDGE_IMAGE:?}
+  probe:
+    ipc: none
+    <<: *common
+    image: ${BRIDGE_IMAGE:?}
+    command: ["python3", "-u", "/probe.py"]
+    volumes:
+      - ./probe.py:/probe.py:ro
