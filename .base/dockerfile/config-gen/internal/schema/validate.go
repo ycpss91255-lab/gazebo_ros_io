@@ -230,7 +230,6 @@ func cSpace(text string) bool {
 
 // readSplit is bash's `IFS=<sep> read -ra` for one non-whitespace sep:
 // the fields between separators, with one trailing empty field dropped
-// (`a:b:` is two fields, `a:b::` three) and none for the empty string.
 func readSplit(text string, sep string) []string {
 	if text == "" {
 		return nil
