@@ -13,7 +13,7 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-両方の ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。Jazzy は `LOCALHOST` で共有メモリを追加するため、IPC を無効にすると Fast DDS が SHM 登録エラーを出力します。テストでは UDP の実受信、移動、別ドメインでの未受信を確認します。
+両方の ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。Jazzy は `LOCALHOST` で共有メモリを追加するため、IPC を無効にすると Fast DDS が SHM 登録エラーを出力します。テストでは UDP の実受信、移動、別ドメインでの未受信を確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar

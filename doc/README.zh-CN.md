@@ -13,7 +13,7 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-两个 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。Jazzy 在 `LOCALHOST` 模式下会添加共享内存，因此禁用 IPC 时 Fast DDS 会记录 SHM 注册错误。测试会确认 UDP 实际收到数据、模型移动，以及另一个域未收到消息。
+两个 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。Jazzy 在 `LOCALHOST` 模式下会添加共享内存，因此禁用 IPC 时 Fast DDS 会记录 SHM 注册错误。测试会确认 UDP 实际收到数据、模型移动，以及另一个域未收到消息。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar

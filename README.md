@@ -13,7 +13,7 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-Use the image’s UDPv4 profile and `--ipc=none` on both ROS containers. Jazzy adds shared memory under `LOCALHOST`, so Fast DDS logs SHM registration errors when IPC is disabled. The test checks actual UDP delivery, motion and silence on a second domain.
+Use the image’s UDPv4 profile and `--ipc=none` on both ROS containers. Jazzy adds shared memory under `LOCALHOST`, so Fast DDS logs SHM registration errors when IPC is disabled. The test checks actual UDP delivery, motion and silence on a second domain. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
