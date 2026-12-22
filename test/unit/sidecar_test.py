@@ -57,6 +57,14 @@ class SidecarTest(unittest.TestCase):
             del partial[key]
             self.assertNotEqual(self.invoke(**partial).returncode, 0)
 
+    def test_discovery_overrides(self):
+        for key in ("ROS_STATIC_PEERS", "GZ_RELAY"):
+            for identity in ({}, IDENTITY):
+                with self.subTest(key=key, identity=identity):
+                    result = self.invoke(**identity, **{key: "127.0.0.1"})
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(key, result.stderr)
+
     def test_image(self):
         dockerfile = SIDE / "Dockerfile"
         self.assertTrue(dockerfile.exists())

@@ -24,7 +24,9 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 docker build --label owner=gazebo_ros_io-2 -t "$BRIDGE_IMAGE" ../../sidecar
 defaults=$(docker run --rm --label owner=gazebo_ros_io-2 --network none "$BRIDGE_IMAGE" env)
+setup_defaults=$(docker run --rm --label owner=gazebo_ros_io-2 --network none --entrypoint /ros_entrypoint.sh "$BRIDGE_IMAGE" env)
 for expected in ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=73 GZ_PARTITION=gazebo_ros_io GZ_IP=127.0.0.1 FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml; do
     grep -Fx "$expected" <<< "$defaults"
+    grep -Fx "$expected" <<< "$setup_defaults" || { echo "ROS setup missing $expected" >&2; exit 1; }
 done
 compose up --pull never --exit-code-from probe --timeout 5

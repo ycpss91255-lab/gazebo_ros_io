@@ -6,10 +6,9 @@ invalid() {
     exit 1
 }
 
-if [[ ! -v ROS_DOMAIN_ID && ! -v ROS_AUTOMATIC_DISCOVERY_RANGE && ! -v GZ_PARTITION && ! -v GZ_IP ]]; then
-    export ROS_DOMAIN_ID=73 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-    export GZ_PARTITION=gazebo_ros_io GZ_IP=127.0.0.1
-fi
+. "$(dirname "$0")/defaults.sh"
+[[ -z $ROS_STATIC_PEERS ]] || invalid ROS_STATIC_PEERS
+[[ -z $GZ_RELAY ]] || invalid GZ_RELAY
 
 [[ $ROS_DOMAIN_ID =~ ^[1-9][0-9]{0,2}$ ]] && (( ROS_DOMAIN_ID <= 232 )) || invalid ROS_DOMAIN_ID
 [[ $ROS_AUTOMATIC_DISCOVERY_RANGE == LOCALHOST || $ROS_AUTOMATIC_DISCOVERY_RANGE == SUBNET ]] || invalid ROS_AUTOMATIC_DISCOVERY_RANGE
