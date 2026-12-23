@@ -88,9 +88,18 @@ Run one plugin and one sidecar per simulation.
 
 `test/integration/versions.py` requires exact versions per image and matching library majors.
 The former Jazzy simulator used different vendor packages and is outside this OSRF simulator contract.
-The [interop job](.github/workflows/main.yaml) pins the released simulator by tag and digest and checks out the matching Gazebo commit for the layer mount.
-It pulls the simulator explicitly, checks both images’ installed libraries and runs the bridge, joint and layer tests with software rendering.
+The [workflow](.github/workflows/main.yaml) pins the released simulator by tag and digest and checks out the matching Gazebo commit for the layer mount.
+The interop job pulls the simulator explicitly, checks both images’ installed libraries and runs the bridge, joint and layer tests with software rendering.
 Both `ci-rollup` and tag releases require interop to pass.
+
+## Published images
+
+On pull requests, interop runs `script/publish-images.sh` without a tag to build both images locally.
+On a `v*` tag push, publishing requires a successful rollup, a successful GitHub release and a tagged commit on main.
+The script uses `layer/build.sh` to add the GZ_IO plugin to the same simulator digest that interop tested.
+The resulting `gazebo_ros_io` image corresponds to `mujoco_ros_io` (simulator plus plugin).
+The separate `gazebo_ros_io-sidecar` image comes from `sidecar/Dockerfile` and contains the Jazzy bridge and joint adapter.
+The release notes record both GHCR references with their push digests and the underlying Gazebo simulator reference.
 
 ## Historical migration checklist
 
