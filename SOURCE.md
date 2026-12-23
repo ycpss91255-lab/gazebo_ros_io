@@ -26,7 +26,7 @@ The test checks both link transforms and the independent DiffDrive odometry whil
 ## Migration inventory at `3e5b0a7`
 
 The first column lists paths in the [inventory revision](https://github.com/ycpss91255-lab/gazebo/tree/3e5b0a738979151dd212567e685ce9316b70671c). Replacement paths refer to this repository.
-**Keep the interim bridge and Gazebo’s examples until a published layer and sidecar pass startup, sensor, command and shutdown checks against the matching ROS-free sim.**
+**Keep the interim bridge until the published layer and sidecar pass startup, sensor, command and shutdown checks against the matching ROS-free sim.**
 Switch Gazebo’s instructions, recipes and CI to the release before deleting their dependencies.
 Run one plugin and one sidecar per simulation.
 
@@ -37,7 +37,7 @@ Run one plugin and one sidecar per simulation.
 | `framework/gz_devkit/ros_bridge.py` | `layer/gz_ros_io.py` replaces mapping and readiness and adds joint routing and session metadata. | Replace `gz_devkit.ros_bridge:setup` and its `ros-bridge.yaml` consumer together. |
 | `framework/gz_devkit/driver.py`, `framework/gz_devkit/sensors.py`, `script/gz-up.sh` | Only the standalone sidecar accepts `GZ_BRIDGE_CONFIG`. | Keep native startup, discovery, plugin API, cleanup and rejection of the retired override. |
 | `script/local/run/justfile.run`, `script/exec_scene.sh`, `script/run_scene.sh` | The layer uses the native scene runner. | Keep native recipes and document how to attach the release. |
-| `script/ci/ros/Dockerfile`, `script/ci/ros/fastdds.xml`, `script/ci/ros_image.sh` | `sidecar/Dockerfile`, `sidecar/fastdds.xml` and `sidecar/start.sh` provide the bridge runtime. | Redirect drive, isolation and example jobs. Preserve CLI and build dependencies in test images. |
+| `script/ci/ros/Dockerfile`, `script/ci/ros/fastdds.xml`, `script/ci/ros_image.sh` | `sidecar/Dockerfile`, `sidecar/fastdds.xml` and `sidecar/start.sh` provide the bridge runtime. | Redirect drive and isolation jobs. Keep the example job in Gazebo and use the pinned images below. Preserve CLI and build dependencies in test images. |
 | `script/ci/ros_drive.sh` | `test/integration/layer.sh`, `test/integration/run.sh` and `test/integration/joints.sh` cover generated and manual mappings. | Verify the release with the camera client, joint states and drive assertions before retiring the launcher. |
 | `example/ros_gz_bridge/clock.yaml` | `sidecar/bridge.yaml` includes the clock. | Redirect clock examples and check simulated time. |
 | `example/ros_gz_bridge/camera_bot.yaml` | Port the exact camera and velocity mapping. The default image topic differs. | Verify both clients and redirect users. |
@@ -47,15 +47,21 @@ Run one plugin and one sidecar per simulation.
 
 ### ROS 2 examples
 
-| Gazebo source | Replacement or work here | Gazebo change before removal |
-| --- | --- | --- |
-| `example/ros2/LICENSE`, `example/ros2/README.ja.md`, `example/ros2/README.md`, `example/ros2/README.zh-CN.md`, `example/ros2/README.zh-TW.md` | Move the license and all four guides with the complete `example/ros2` tree. | Redirect translated links and heading checks. |
-| `example/ros2/src/example_app_cpp/CMakeLists.txt`, `example/ros2/src/example_app_cpp/package.xml`, `example/ros2/src/example_app_cpp/src/camera_subscriber.cpp`, `example/ros2/src/example_app_cpp/src/cmd_vel_publisher.cpp` | Move and test the C++ subscriber, publisher and ament package. | Switch build and client instructions. |
-| `example/ros2/src/example_app_py/example_app_py/__init__.py`, `example/ros2/src/example_app_py/example_app_py/camera_subscriber.py`, `example/ros2/src/example_app_py/example_app_py/cmd_vel_publisher.py` | Port the Python package and clients. | Update the drive probe’s Python import path. |
-| `example/ros2/src/example_app_py/package.xml`, `example/ros2/src/example_app_py/resource/example_app_py`, `example/ros2/src/example_app_py/setup.cfg`, `example/ros2/src/example_app_py/setup.py` | Preserve package discovery and console entry points. | Verify installed commands from the new workspace. |
-| `example/ros2/src/example_app_py/test/test_copyright.py`, `example/ros2/src/example_app_py/test/test_flake8.py`, `example/ros2/src/example_app_py/test/test_helpers.py`, `example/ros2/src/example_app_py/test/test_pep257.py` | Run lint and helper tests under colcon. | Require passing results here first. |
-| `script/ci/ros_example.sh`, `test/ci/test_readme_headings.py` | Move both package builds, colcon tests, nonempty result checks and guide checks. | Separate the isolation invocation before retiring the example job. |
-| `.github/workflows/main.yaml`, `script/ci/scope_groups.py`, `test/ci/test_changed_groups.py`, `test/ci/test_workflow.py` | Add equivalent CI and rollup coverage here. | Remove example selection, outputs, job, dependencies and result checks together. Keep the ROS-free release gate. |
+[Gazebo #99](https://github.com/ycpss91255-lab/gazebo/issues/99) keeps the entire `example/ros2` tree and its CI in Gazebo.
+Run the examples there against these published images from this repository, pinned by tag and digest.
+
+- Layer (simulator plus plugin) — `ghcr.io/ycpss91255-lab/gazebo_ros_io:v0.1.0-rc1@sha256:a0a5e36c074a128cd6145fa410973126f6805439763f45e3eac75a3c12a768ab`
+- Sidecar — `ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc1@sha256:8254f7d28dece31a955b9b51e5d6c866b2de1a4e285ff11900624a49c4557d85`
+
+| Gazebo source | What to keep in Gazebo |
+| --- | --- |
+| `example/ros2/LICENSE`, `example/ros2/README.ja.md`, `example/ros2/README.md`, `example/ros2/README.zh-CN.md`, `example/ros2/README.zh-TW.md` | Keep the license, all four guides and translated links together. |
+| `example/ros2/src/example_app_cpp/CMakeLists.txt`, `example/ros2/src/example_app_cpp/package.xml`, `example/ros2/src/example_app_cpp/src/camera_subscriber.cpp`, `example/ros2/src/example_app_cpp/src/cmd_vel_publisher.cpp` | Build and test the C++ subscriber and publisher with ament and colcon. |
+| `example/ros2/src/example_app_py/example_app_py/__init__.py`, `example/ros2/src/example_app_py/example_app_py/camera_subscriber.py`, `example/ros2/src/example_app_py/example_app_py/cmd_vel_publisher.py` | Keep the Python clients and the drive probe’s import path. |
+| `example/ros2/src/example_app_py/package.xml`, `example/ros2/src/example_app_py/resource/example_app_py`, `example/ros2/src/example_app_py/setup.cfg`, `example/ros2/src/example_app_py/setup.py` | Verify package discovery and installed console entry points. |
+| `example/ros2/src/example_app_py/test/test_copyright.py`, `example/ros2/src/example_app_py/test/test_flake8.py`, `example/ros2/src/example_app_py/test/test_helpers.py`, `example/ros2/src/example_app_py/test/test_pep257.py` | Run lint and helper tests under colcon. |
+| `script/ci/ros_example.sh`, `test/ci/test_readme_headings.py` | Build both packages, run colcon tests, require nonempty results and check translated guide headings. Preserve the isolation invocation. |
+| `.github/workflows/main.yaml`, `script/ci/scope_groups.py`, `test/ci/test_changed_groups.py`, `test/ci/test_workflow.py` | Keep example selection, outputs, the example job, rollup dependencies and result checks. Keep the ROS-free release gate. |
 
 ### Identity, storage and isolation
 
@@ -73,7 +79,7 @@ Run one plugin and one sidecar per simulation.
 | --- | --- | --- |
 | `script/ci/track_upstream.py`, `config/upstream-versions.json`, `.github/workflows/bot-gazebo-upstream-version.yaml` | The pins below check compatibility. Move Jazzy image and package monitoring here. | Retire desktop tag and vendor comparison inputs after monitoring is live. Keep OSRF tracking. |
 | `test/ci/test_track_upstream.py`, `test/fixtures/upstream-apt-packages.txt`, `test/fixtures/upstream-ros-tags.json` | Add sidecar metadata fixtures and tests. | Split package fixtures and retire ROS tag cases with the tracker. |
-| `README.md`, `doc/README.ja.md`, `doc/README.zh-CN.md`, `doc/README.zh-TW.md`, `doc/io-plugin.md` | Publish matching usage guides. | Link the release, explain the new mapping and redirect examples. |
+| `README.md`, `doc/README.ja.md`, `doc/README.zh-CN.md`, `doc/README.zh-TW.md`, `doc/io-plugin.md` | Publish matching usage guides. | Link the release, explain the new mapping and link to Gazebo’s ROS 2 examples. |
 | `doc/ARCHITECTURE.md`, `doc/docker-base-image.md`, `doc/ORG_SETUP.md` | Document Jazzy dependencies here. | Correct the obsolete in-sim ROS and desktop base descriptions and review repository topics. |
 | `doc/PARITY.md`, `doc/test/TEST.md`, `doc/adr/0003-python-output.md` | Link replacement coverage. | Update parity and test references and record the boundary in a successor decision. |
 | `script/ci/privacy_check.py`, `test/ci/test_privacy_check.py`, `test/integration/camera_output_driver.py` | No runtime migration. | Keep registry checks and the native camera probe. |
@@ -110,16 +116,16 @@ tested earlier revisions. They support using Gazebo Transport between Harmonic a
 
 ### Bridge cutover
 
-**Keep `framework/gz_devkit/ros_bridge.py` in Gazebo until this repository publishes its I/O layer and Gazebo's documentation and just recipes point to that release.**
+**Keep `framework/gz_devkit/ros_bridge.py` in Gazebo until Gazebo’s documentation and just recipes point to the published I/O layer and the checks below pass.**
 First verify the published layer against the ROS-free simulator, including launch, shutdown and both command and sensor traffic. Switch callers before deleting the module.
 
 | Source | Required change in Gazebo before removal |
 | --- | --- |
-| `framework/gz_devkit/ros_bridge.py` | Move sensor-to-YAML mapping, topic directions, model joint remapping and supervision of the Jazzy parameter bridge here. Replace the documented `gz_devkit.ros_bridge:setup` selection and the explicit YAML path. Apply the publication gate above. |
+| `framework/gz_devkit/ros_bridge.py` | Move sensor-to-YAML mapping, topic directions, model joint remapping and supervision of the Jazzy parameter bridge here. Replace the documented `gz_devkit.ros_bridge:setup` selection and the explicit YAML path. Apply the cutover requirements above. |
 | `framework/gz_devkit/driver.py` | Keep the generic `GZ_IO_PLUGIN` hook and process cleanup. Once the external launcher handles explicit configurations, retire the `GZ_BRIDGE_CONFIG` fallback import and child environment filtering together. Update `test/ci/test_driver.py` to cover native startup and plugin selection. |
 | `script/gz-up.sh` | At this revision the launcher independently started the bridge. Hand configuration, error reporting and shutdown to the new layer before removing `_start_bridge` and its call. Preserve native simulator and streaming startup. |
 | `example/ros_gz_bridge/camera_bot.yaml`, `example/ros_gz_bridge/clock.yaml` | Publish and test both mappings here and redirect every launcher and documentation example before deleting the originals. |
-| `example/ros2` | Move the entire tree with license, translated guides, C++ and Python clients, manifests and tests. Verify both packages build and pass colcon tests here before redirecting consumers and removing the tree. |
+| `example/ros2` | Keep the entire tree in Gazebo. Run the examples against the [pinned layer and sidecar](#ros-2-examples) before removing the interim bridge. |
 | `script/local/run/justfile.run`, `script/exec_scene.sh`, `script/run_scene.sh` | Update the `just run scene` recipe chain to point ROS users to the published layer. Verify native scene execution without sourcing Jazzy before removing the unconditional setup line. |
 
 Keep discovery in `framework/gz_devkit/sensors.py` and the native topics in `example/models/camera_bot/model.sdf` and `example/models/warehouse_robot.sdf`.
@@ -141,8 +147,8 @@ The mapping at that revision omitted parts of the planned contract. Verify clock
 | Source | Required coverage before removing ROS checks |
 | --- | --- |
 | `script/ci/headless_smoke.sh`, `test/ci/test_parity_r3.py` | Replace the explicit ROS plugin launch and CLI wrapper with native startup. Move the joint-state discovery wait, camera frame check and velocity-to-motion test here with their assertions. Retain native model and shutdown checks. |
-| `script/ci/ros_example.sh`, `test/ci/test_readme_headings.py` | Run package builds, tests, result checks and translated example heading checks here before dropping the example job and its references. |
-| `.github/workflows/main.yaml`, `script/ci/scope_groups.py`, `test/ci/test_changed_groups.py`, `test/ci/test_workflow.py` | Once replacement jobs pass, remove the ROS example scope, outputs, job, rollup dependency and result together. Retarget upstream image account checks to Ubuntu. |
+| `script/ci/ros_example.sh`, `test/ci/test_readme_headings.py` | Keep package builds, tests, nonempty result checks and translated guide heading checks in Gazebo. Use the [pinned images](#ros-2-examples) for example runs. |
+| `.github/workflows/main.yaml`, `script/ci/scope_groups.py`, `test/ci/test_changed_groups.py`, `test/ci/test_workflow.py` | Keep the ROS example scope, outputs, job, rollup dependency and result in Gazebo. Retarget upstream image account checks to Ubuntu. |
 | `script/ci/network_isolation.sh`, `script/ci/cross_host_isolation.sh`, `test/ci/test_container_isolation.py` | Reproduce DDS discovery and payload isolation across checkouts and hosts here before separating out ROS publishers, observers and domain assertions. Keep Gazebo partition probes. |
 | `script/ci/gui_runtime.sh`, `script/ci/stream_smoke.sh`, `script/ci/record_pendulum.sh`, `script/ci/scene_recipe_smoke.sh` | Verify GUI, stream, recording and scene recipes with native gz. Remove ROS sourcing where present and retire domain injection and reservation cleanup only after the identity handoff. |
 | `test/bats/smoke/shared/gazebo_env.bats`, `test/bats/smoke/devel-test/parity_r1.bats` | Replace vendor path and shell assumptions with native gz checks. Cover bridge installation here and migrate ROS logs and reservation checks with their owners. |
