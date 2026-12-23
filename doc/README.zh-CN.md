@@ -20,7 +20,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-所有集成测试仅支持从 Gazebo `3e5b0a7` 构建的无 ROS 的 OSRF Harmonic `headless` 镜像，不支持使用 Jazzy vendor 软件包的仿真器。按下文说明将本地镜像的完整摘要引用设为 `SIM`，在仓库根目录运行。测试不会下载仿真器镜像。
+所有集成测试仅支持从 Gazebo `v0.1.0-rc2` 构建的无 ROS 的 OSRF Harmonic `headless` 镜像，不支持使用 Jazzy vendor 软件包的仿真器。按下文说明将本地镜像的完整摘要引用设为 `SIM`，在仓库根目录运行。测试不会下载仿真器镜像。
 
 桥接和关节测试也可以将 `GZ_IMAGE` 设为本地镜像标签。两项测试都运行 `gz-up headless`，要求安装 `gz-harmonic`，并拒绝含有 `/opt/ros` 的镜像。仅在 Jazzy 侧车中设置 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
@@ -33,7 +33,7 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## 场景驱动程序插件
 
-准备本地不含 ROS 的 `headless` 镜像和对应的可读 Gazebo 源码（已测试 `3e5b0a7`）。将 `SIM` 设为完整引用 `name@sha256:<64 位十六进制数>`，通过 `SIM_IMAGE` 传给 `layer/build.sh`。脚本拒绝仅含标签的引用、本地不存在的镜像和不匹配的摘要。默认构建器使用临时 localhost 标签。设置 `BUILDX_BUILDER=gazebo_ws` 时，脚本将本地镜像导出为临时 OCI 布局，并将构建结果加载到 Docker。集成测试通过 `GZ_IMAGE` 接收同一引用，构建两个镜像，将源码挂载至 `/repo`，验证传感器数据、关节运动和到墙面的距离，并输出两个容器的库版本及各话题的消息接收数量和按实际时间计算的接收频率。退出时删除容器、数据卷和派生镜像。
+准备本地不含 ROS 的 `headless` 镜像和对应的可读 Gazebo 源码（已测试 `v0.1.0-rc2`）。将 `SIM` 设为完整引用 `name[:tag]@sha256:<64 位十六进制数>`，通过 `SIM_IMAGE` 传给 `layer/build.sh`。脚本拒绝仅含标签的引用、本地不存在的镜像和不匹配的摘要。默认构建器使用临时 localhost 标签。设置 `BUILDX_BUILDER=gazebo_ws` 时，脚本将本地镜像导出为临时 OCI 布局，并将构建结果加载到 Docker。集成测试通过 `GZ_IMAGE` 接收同一引用，构建两个镜像，将源码挂载至 `/repo`，验证传感器数据、关节运动和到墙面的距离，并输出两个容器的库版本及各话题的消息接收数量和按实际时间计算的接收频率。退出时删除容器、数据卷和派生镜像。
 
 插件根据场景中发现的传感器和关节命令自动生成 `bridge.yaml` 和 `joints.json`。测试使用 `gz_ros_io:plugin` 和本项目的边车。请勿同时启用 Gazebo 临时提供的 `gz_devkit.ros_bridge:setup` 和边车。探针分别验证 PosePublisher 通过 `/robot/link.poses` 和 `/robot/link.poses_static` 传至 `/tf` 的 `robot/arm` 与传至 `/tf_static` 的 `robot/base`，并单独检查 DiffDrive 里程计。
 
@@ -52,7 +52,7 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 每种只有一个时使用下表名称，同类有多个时加上传感器名称，例如 `/front/camera/image`。RGB 和深度相机分别计数。标定话题 `/camera/camera_info` 和 `/depth/camera_info` 使用与对应图像相同的前缀。GPU LiDAR 使用扫描数据和 Gazebo 话题末尾加 `/points` 的点云。插件会在警告中指明未知的传感器类型并跳过该类型。重复话题、Actuators 和共用关节命令话题都会中止启动。
 
-插件测试在启动前检查两个镜像，并在容器启动后再次核对固定版本。CI 检查 OSRF Noble 软件包和构建出的 Jazzy 边车。完整的 Compose 集成测试将另行加入 CI。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 检查本地无 ROS 镜像。gz-transport 和 gz-msgs 在模拟器端固定为 `13.7.1 / 10.4.0`，边车端固定为 `13.7.1 / 10.4.0`。各端版本须完全符合指定值，每个库的主版本也须两端一致。
+插件测试在启动前检查两个镜像，并在容器启动后再次核对固定版本。CI 拉取 `.github/workflows/main.yaml` 指定的发布镜像，比较仿真器与 Jazzy 边车的库版本，再使用软件渲染运行桥接、关节和插件层测试。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 检查本地无 ROS 镜像。gz-transport 和 gz-msgs 在模拟器端固定为 `13.7.1 / 10.4.0`，边车端固定为 `13.7.1 / 10.4.0`。各端版本须完全符合指定值，每个库的主版本也须两端一致。
 
 所有动态 `Pose_V` 来源共用 `/tf`。插件将以 `_static` 结尾的 TF 话题视为静态，转发到 `/tf_static`。`Sensor` 记录没有静态标记。自定义动态话题请避免以 `_static` 结尾，否则也会转发到 `/tf_static`。边车采用 transient local 持久性，晚加入且请求此设置的订阅者也能收到保留的变换。Jazzy 的 `ros_gz_bridge` 无法将单个 `Pose` 转换为 `TFMessage`。插件会发出警告，只跳过该来源。请在 PosePublisher 中设置 `<use_pose_vector_msg>true</use_pose_vector_msg>` 以启用 TF。
 

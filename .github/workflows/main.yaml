@@ -58,7 +58,11 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked --manifest-path sidecar/joint/Cargo.toml --lib
 
-  sidecar-build:
+  interop:
+    env:
+      GZ_IMAGE: ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc2@sha256:e62f98152f842bd59d496f3e1bdf8235581f6f89eb0372ce7d9984032a4a5ae2
+      GZ_SOURCE: ${{ github.workspace }}/gazebo
+      IT_RENDERER: software
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -66,7 +70,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ycpss91255-lab/gazebo
+          ref: a45291a709881a3a046bfb2dca46040e6a2fa3e1
+          path: gazebo
+          persist-credentials: false
+      - run: docker pull "$GZ_IMAGE"
       - run: bash test/integration/versions.sh
+      - run: bash test/integration/run.sh
+      - run: bash test/integration/joints.sh
+      - run: bash test/integration/layer.sh
 
   call-docker-build:
     needs: workflow-test
@@ -78,7 +92,7 @@ jobs:
       merge_group_same_repo: ${{ needs.workflow-test.outputs.merge_group_same_repo }}
 
   call-release:
-    needs: call-docker-build
+    needs: [workflow-test, rust-test, interop, call-docker-build]
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
@@ -88,7 +102,7 @@ jobs:
 
   ci-rollup:
     if: always()
-    needs: [workflow-test, rust-test, sidecar-build, call-docker-build, call-release]
+    needs: [workflow-test, rust-test, interop, call-docker-build, call-release]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -99,7 +113,7 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           printf '%s\n' "$NEEDS" | jq -e --arg ref "$GITHUB_REF" '
-            keys == ["call-docker-build", "call-release", "rust-test", "sidecar-build", "workflow-test"] and
+            keys == ["call-docker-build", "call-release", "interop", "rust-test", "workflow-test"] and
             all(to_entries[];
               .value.result == "success" or (
                 .key == "call-release" and

@@ -49,6 +49,11 @@ bash "$1"
 
 
 class SimulatorImageTest(unittest.TestCase):
+    def test_released_sim_pin(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/main.yaml").read_text())
+        image = workflow["jobs"]["interop"]["env"]["GZ_IMAGE"]
+        self.assertRegex(image, r"^ghcr\.io/ycpss91255-lab/gazebo-sim:v\d+\.\d+\.\d+(?:-rc\d+)?@sha256:[0-9a-f]{64}\Z")
+
     def test_rejects_unsupported_sim_before_build(self):
         script = r"""
 docker() {

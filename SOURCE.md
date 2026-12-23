@@ -5,7 +5,7 @@ Gazebo [PR #87](https://github.com/ycpss91255-lab/gazebo/pull/87) moved the simu
 The bridge and joint integration runners require a local ROS-free OSRF Harmonic image in `GZ_IMAGE` with `gz-harmonic` installed and no `/opt/ros` directory. They start `gz-up headless` without pulling the simulator.
 The joint test runs `test/integration/joints.sdf` in Gazebo. The Jazzy sidecar reads `joints.json` via `GZ_JOINT_MAP` and `joints.yaml` via `GZ_BRIDGE_CONFIG`. Its Rust/r2r adapter routes named `/joint_command` targets by drive mode. The probe checks position, velocity limits and acceleration under applied effort through `/joint_states`.
 
-All three integration tests target the ROS-free `headless` image built from [Gazebo at `3e5b0a7`](https://github.com/ycpss91255-lab/gazebo/tree/3e5b0a738979151dd212567e685ce9316b70671c).
+All three integration tests target the ROS-free `headless` image built from [Gazebo `v0.1.0-rc2`](https://github.com/ycpss91255-lab/gazebo/tree/a45291a709881a3a046bfb2dca46040e6a2fa3e1).
 The `headless` target runs as UID/GID 1000 by default with Python 3.12.3 and gz-sim 8.16.0.
 The thin layer inherits its entrypoint and user. Compose replaces the idle command with
 `bash /repo/script/run_scene.sh /layer.sdf` using a read-only mount of the matching archive.
@@ -25,7 +25,7 @@ The test checks both link transforms and the independent DiffDrive odometry whil
 
 ## Migration inventory at `3e5b0a7`
 
-The first column lists paths in the linked Gazebo tree. Replacement paths refer to this repository.
+The first column lists paths in the [inventory revision](https://github.com/ycpss91255-lab/gazebo/tree/3e5b0a738979151dd212567e685ce9316b70671c). Replacement paths refer to this repository.
 **Keep the interim bridge and Gazebo’s examples until a published layer and sidecar pass startup, sensor, command and shutdown checks against the matching ROS-free sim.**
 Switch Gazebo’s instructions, recipes and CI to the release before deleting their dependencies.
 Run one plugin and one sidecar per simulation.
@@ -88,9 +88,9 @@ Run one plugin and one sidecar per simulation.
 
 `test/integration/versions.py` requires exact versions per image and matching library majors.
 The former Jazzy simulator used different vendor packages and is outside this OSRF simulator contract.
-CI checks OSRF Noble packages and the built sidecar.
-The layer build was verified locally with `ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc2@sha256:e62f98152f842bd59d496f3e1bdf8235581f6f89eb0372ce7d9984032a4a5ae2`.
-Adding the full Compose job with matching source to `ci-rollup` is separate work.
+The [interop job](.github/workflows/main.yaml) pins the released simulator by tag and digest and checks out the matching Gazebo commit for the layer mount.
+It pulls the simulator explicitly, checks both images’ installed libraries and runs the bridge, joint and layer tests with software rendering.
+Both `ci-rollup` and tag releases require interop to pass.
 
 ## Historical migration checklist
 
