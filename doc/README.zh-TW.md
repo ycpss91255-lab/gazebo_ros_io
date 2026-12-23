@@ -32,7 +32,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-所有整合測試僅支援從 Gazebo `v0.1.0-rc2` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。測試不會下載模擬器映像。
+所有整合測試僅支援從 Gazebo `v0.1.0-rc3` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。測試不會下載模擬器映像。
 
 橋接和關節測試也可以將 `GZ_IMAGE` 設為本機映像標籤。兩項測試都執行 `gz-up headless`，要求安裝 `gz-harmonic`，並拒絕含有 `/opt/ros` 的映像。僅在 Jazzy 側車中設定 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
@@ -45,9 +45,9 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## 場景驅動程式外掛
 
-準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `v0.1.0-rc2`）。將 `SIM` 設為完整參照 `name[:tag]@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
+準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `v0.1.0-rc3`）。將 `SIM` 設為完整參照 `name[:tag]@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
 
-外掛程式根據場景中偵測到的感測器與關節命令自動產生 `bridge.yaml` 和 `joints.json`。測試使用 `gz_ros_io:plugin` 和本專案的側車。請勿同時啟用 Gazebo 暫時提供的 `gz_devkit.ros_bridge:setup` 和側車。探針分別驗證 PosePublisher 透過 `/robot/link.poses` 和 `/robot/link.poses_static` 傳至 `/tf` 的 `robot/arm` 與傳至 `/tf_static` 的 `robot/base`，並另外檢查 DiffDrive 里程計。
+外掛程式根據場景中偵測到的感測器與關節命令自動產生 `bridge.yaml` 和 `joints.json`。測試使用 `gz_ros_io:plugin` 和本專案的側車。Gazebo rc3 已移除內建橋接器，並拒絕舊的外掛程式設定。探針分別驗證 PosePublisher 透過 `/robot/link.poses` 和 `/robot/link.poses_static` 傳至 `/tf` 的 `robot/arm` 與傳至 `/tf_static` 的 `robot/base`，並另外檢查 DiffDrive 里程計。
 
 將 `sim:local` 換成本機標籤，從輸出中複製一個完整參照並指定給 `SIM`。使用 Docker 傳統映像儲存區時，在本機建置且從未推送的映像可能沒有儲存庫摘要。若輸出為空，請使用本機已有儲存庫摘要的映像。映像 ID 無法取代儲存庫摘要。
 

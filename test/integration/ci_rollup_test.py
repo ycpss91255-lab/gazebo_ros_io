@@ -289,6 +289,9 @@ bash test/integration/versions.sh sidecar-image
         self.assertEqual(source["uses"], checkout["uses"])
         self.assertEqual(source["with"]["repository"], "ycpss91255-lab/gazebo")
         self.assertRegex(source["with"]["ref"], r"^[0-9a-f]{40}$")
+        sim_tag = job["env"]["GZ_IMAGE"].split("@")[0].rsplit(":", 1)[1]
+        self.assertEqual((sim_tag, source["with"]["ref"]),
+                         ("v0.1.0-rc3", "e0e7152881a64d6c8793ce27722f40c33b7431f5"))
         self.assertEqual(source["with"]["persist-credentials"], "false")
         self.assertEqual(job["env"]["GZ_SOURCE"], "${{ github.workspace }}/" + source["with"]["path"])
         self.assertEqual(steps, [
