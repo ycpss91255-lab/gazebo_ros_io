@@ -20,14 +20,41 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-ROS を含まず `gz-up headless` が使えるローカルの OSRF Harmonic イメージのタグを `GZ_IMAGE` に指定し、リポジトリ直下で実行します。どちらのテストも `gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。シミュレーターは自動取得しません。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
+すべての統合テストは Gazebo `3e5b0a7` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+
+ブリッジとジョイントのテストでは、`GZ_IMAGE` にローカルタグも指定できます。どちらも `gz-up headless` を実行し、`gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 
 ```sh
-GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
-GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
+GZ_IMAGE="$SIM" bash test/integration/run.sh
+GZ_IMAGE="$SIM" bash test/integration/joints.sh
 ```
 
-`run.sh` の既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
+`run.sh` と `layer.sh` の既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
+
+## シーン用プラグイン
+
+ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`3e5b0a7` で検証）。`SIM` に完全な参照 `name@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
+
+プラグインはシーン内で検出したセンサーと関節コマンドから `bridge.yaml` と `joints.json` を自動生成します。テストでは `gz_ros_io:plugin` と本リポジトリのサイドカーを使います。Gazebo が暫定提供する `gz_devkit.ros_bridge:setup` とそのサイドカーは同時に起動しないでください。プローブは PosePublisher の `/robot/link.poses` と `/robot/link.poses_static` から届く `/tf` の `robot/arm` と `/tf_static` の `robot/base` を、DiffDrive のオドメトリとは別に確認します。
+
+`sim:local` をローカルタグに置き換え、出力された完全な参照を一つ選んで `SIM` に設定します。Docker の従来のイメージストアでは、ローカルでビルドして一度もプッシュしていないイメージにダイジェストが表示されない場合があります。出力が空なら、ローカルにリポジトリダイジェストがあるイメージを使用してください。イメージ ID は代用できません。
+
+```bash
+docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' sim:local
+```
+
+```sh
+SIM_IMAGE="$SIM" bash layer/build.sh
+GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
+```
+
+マウントする場合はシミュレーターに `$PWD/layer:/opt/gz-io:ro`、`GZ_IO_PLUGIN_PATH=/opt/gz-io`、`GZ_IO_PLUGIN=gz_ros_io:plugin` と上記のネットワーク変数 4 項目を設定し、シーンドライバーを実行します。同じ数値 UID で専用の `GZ_IO_DIR` を共有し、サイドカーは読み取り専用にします。起動ごとに新しい UUID を両方の `GZ_IO_SESSION` に指定します。サイドカーは最大 `GZ_IO_TIMEOUT` 秒（既定 60 秒）待ち、実行 ID を二度確認してシミュレーターの通信設定と生成ファイルを使います。関節リストが空ならブリッジだけを起動します。
+
+各種類が一つなら下表の名前を使い、複数なら `/front/camera/image` のように先頭にセンサー名を付けます。RGB と深度カメラは別々に数えます。校正情報は `/camera/camera_info` と `/depth/camera_info` に対応する画像と同じ接頭辞を付けます。GPU LiDAR はスキャンと Gazebo トピック末尾に `/points` を付けた点群を使います。未知のセンサー種類は警告に種類名を記録してスキップします。トピック重複、Actuators、関節指令トピックの共有はエラーになります。
+
+プラグインのテストでは起動前に両イメージを検査し、起動後に各コンテナ内で固定バージョンを再確認します。CI は OSRF Noble パッケージとビルドした Jazzy サイドカーを検査します。Compose による統合テストの CI への追加は別途予定しています。`GZ_IMAGE="$SIM" bash test/integration/versions.sh` でローカルの ROS 非依存イメージを検査できます。gz-transport と gz-msgs はシミュレーター側で `13.7.1 / 10.4.0`、サイドカー側で `13.7.1 / 10.4.0` に固定します。各バージョンの完全一致と、ライブラリごとの両側のメジャーバージョンの一致を確認します。
+
+動的な `Pose_V` はすべて `/tf` に配信します。プラグインは末尾が `_static` の TF トピックを静的とみなし、`/tf_static` に転送します。`Sensor` には静的かどうかを示すフラグがありません。動的な配信元も末尾が `_static` だと `/tf_static` に転送されるため、この接尾辞は避けてください。サイドカーは耐久性を transient local に設定するため、同じ設定で後から購読しても保持された変換を受信できます。Jazzy の `ros_gz_bridge` は単一の `Pose` を `TFMessage` に変換できません。プラグインは警告を出し、その配信元だけをスキップします。TF を有効にするには PosePublisher で `<use_pose_vector_msg>true</use_pose_vector_msg>` を設定してください。
 
 ## 検証済みの ROS トピック
 
@@ -37,13 +64,13 @@ GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
 | 配信 | `/joint_states` | 関節の状態フィードバック |
 | 配信 | `/camera/image`, `/camera/camera_info` | 画像とキャリブレーション情報 |
 | 配信 | `/depth`, `/scan`, `/points`, `/imu` | シーンに存在するセンサーのデータ |
-| 配信 | TF (`/tf`) | シーンから取得できる座標系の変換 |
+| 配信 | TF (`/tf`, `/tf_static`) | シーンから取得できる座標系の変換 |
 | 購読 | `/cmd_vel` | 移動台車の速度指令 |
 | 購読 | `/joint_command` | 関節名を指定し、駆動モードに応じて位置、速度、力またはトルクの目標値を送信。受動関節は除外。 |
 
 ## /joint_command
 
-マウントした JSON のパスを `GZ_JOINT_MAP` に設定すると、Rust/r2r の購読ノードが起動し、既定または `GZ_BRIDGE_CONFIG` で指定した設定に `std_msgs/msg/Float64` → `gz.msgs.Double` の規則が加わります。未設定時はブリッジのみ起動します。`joint_command` センサーのフィールドを空でない配列で指定します。名前と Gazebo の絶対トピックはそれぞれ一意とし、パスの各要素には ASCII 英数字、下線、ハイフンを使います。ROS の `/joint_command` 名前空間を予約し、ワールドに対応するコントローラーを配置します。ApplyJointForce のトピックは `/model/<model>/joint/<joint>/cmd_force` 固定です。
+マウントした JSON のパスを `GZ_JOINT_MAP` に設定すると、Rust/r2r の購読ノードが起動し、既定または `GZ_BRIDGE_CONFIG` で指定した設定に `std_msgs/msg/Float64` → `gz.msgs.Double` の規則が加わります。未設定時はブリッジのみ起動します。`joint_command` センサーのフィールドを空でない配列で指定します。名前と Gazebo トピックはそれぞれ一意にします。トピックは UTF-8 で 65,535 バイト以内とし、空文字列と `/` は使えません。半角スペース、`~`、`//`、`@`、`:=` は使用禁止です。ROS の `/joint_command` 名前空間を予約し、ワールドに対応するコントローラーを配置します。ApplyJointForce のトピックは `/model/<model>/joint/<joint>/cmd_force` 固定です。
 
 Isaac は USD から駆動モードを読み取り、`sensor_msgs/msg/JointState` の全配列をそのまま関節コントローラーに渡します。こちらでは JSON マップに従い、関節ごとに 1 つのフィールドを選びます。他のフィールドはゼロまたは NaN なら無言で、それ以外の有限値なら警告を記録して無視します。選択した値はゼロも含めて適用します。選択した値が NaN の場合や関節を省略した場合は前の指令が維持されます。力を解除するにはゼロを送信してください。
 
@@ -64,9 +91,5 @@ docker run --rm --network host --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
-
-## PLANNED
-
-シーン内のセンサー情報からブリッジ設定の YAML を自動生成する機能は計画中です。
 
 [移行計画](../SOURCE.md) · [ライセンス (Apache-2.0)](../LICENSE)

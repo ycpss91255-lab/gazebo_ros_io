@@ -20,14 +20,41 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-From the repository root, set `GZ_IMAGE` to the tag of a local ROS-free OSRF Harmonic image with `gz-up headless`. Both tests require `gz-harmonic` and reject images containing `/opt/ros`. Neither pulls the simulator. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
+All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `3e5b0a7`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The tests never pull the simulator.
+
+The bridge and joint tests also accept a local tag in `GZ_IMAGE`. Both run `gz-up headless`, require `gz-harmonic` and reject images containing `/opt/ros`. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 
 ```sh
-GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
-GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
+GZ_IMAGE="$SIM" bash test/integration/run.sh
+GZ_IMAGE="$SIM" bash test/integration/joints.sh
 ```
 
-For `run.sh`, the default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
+For `run.sh` and `layer.sh`, the default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
+
+## Scene driver plugin
+
+Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `3e5b0a7`). Set `SIM` to the full local reference `name@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
+
+The plugin generates `bridge.yaml` and `joints.json` from the sensors and joint commands discovered in the scene. The test selects `gz_ros_io:plugin` and this repository’s sidecar. Leave Gazebo’s interim `gz_devkit.ros_bridge:setup` and its sidecar disabled. The probe checks `robot/arm` on `/tf` and `robot/base` on `/tf_static` from the PosePublisher topics `/robot/link.poses` and `/robot/link.poses_static` separately from DiffDrive odometry.
+
+Replace `sim:local` with your local tag and copy one complete reference from the output into `SIM`. Docker’s classic image store may list no digest for a locally built image that has never been pushed. If the list is empty, use an image with a local repository digest. An image ID cannot substitute for it.
+
+```bash
+docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' sim:local
+```
+
+```sh
+SIM_IMAGE="$SIM" bash layer/build.sh
+GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
+```
+
+For a mount instead, bind `$PWD/layer:/opt/gz-io:ro` and set `GZ_IO_PLUGIN_PATH=/opt/gz-io` and `GZ_IO_PLUGIN=gz_ros_io:plugin` in the simulator. Run the scene driver. Set the four network variables above in the sim. Share a dedicated `GZ_IO_DIR` writable by the sim and read-only for the sidecar under the same numeric UID. Give both a fresh matching `GZ_IO_SESSION` UUID for every launch. The sidecar waits up to `GZ_IO_TIMEOUT` seconds (default 60), checks the run ID twice and uses the sim identity and generated files in place of manual overrides. An empty joint list starts only the bridge.
+
+Single endpoints use the table below. Repeated kinds add the sensor name as a prefix, for example `/front/camera/image`. RGB and depth cameras are counted separately. Calibration uses `/camera/camera_info` and `/depth/camera_info` with the same prefix as the corresponding image. Each GPU lidar supplies a scan and a point cloud from its Gazebo topic plus `/points`. The plugin logs a warning and skips each unknown sensor kind. Duplicate topics, Actuators and shared joint command topics stop attachment.
+
+The plugin test checks both images before startup and verifies the pins again in the running containers. CI checks OSRF Noble packages and the built Jazzy sidecar. Full Compose coverage in CI is planned separately. Run `GZ_IMAGE="$SIM" bash test/integration/versions.sh` to check a local ROS-free image. The gz-transport and gz-msgs pins are `13.7.1 / 10.4.0` for the sim and `13.7.1 / 10.4.0` for the sidecar. Each version must match its pin and both sides must share each library’s major version.
+
+All dynamic `Pose_V` sources share `/tf`. The plugin treats TF topics ending in `_static` as static and routes them to `/tf_static`. The `Sensor` record has no static flag. Avoid custom dynamic topics ending in `_static` because they also route to `/tf_static`. The sidecar uses transient local durability so late subscribers requesting it receive retained transforms. Jazzy’s `ros_gz_bridge` cannot convert a single `Pose` to `TFMessage`. The plugin warns and skips only that source. Set `<use_pose_vector_msg>true</use_pose_vector_msg>` on PosePublisher to enable TF.
 
 ## Verified ROS topics
 
@@ -37,13 +64,13 @@ For `run.sh`, the default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER
 | Publish | `/joint_states` | Joint feedback |
 | Publish | `/camera/image`, `/camera/camera_info` | Image and calibration |
 | Publish | `/depth`, `/scan`, `/points`, `/imu` | Data from sensors present in the scene |
-| Publish | TF (`/tf`) | Frame transforms available in the scene |
+| Publish | TF (`/tf`, `/tf_static`) | Frame transforms available in the scene |
 | Subscribe | `/cmd_vel` | Velocity commands for a mobile base |
 | Subscribe | `/joint_command` | Named joint targets by drive mode (position, velocity or effort). Skip passive joints. |
 
 ## /joint_command
 
-Set `GZ_JOINT_MAP` to a mounted JSON file to start the Rust/r2r subscriber and merge `std_msgs/msg/Float64` → `gz.msgs.Double` rules into a temporary copy of the default or `GZ_BRIDGE_CONFIG` file. Leave it unset for bridge-only operation. Use a nonempty array of `joint_command` sensor fields with unique names and unique absolute Gazebo topics. Each path segment accepts letters (ASCII), digits, underscores and hyphens. Reserve the ROS namespace `/joint_command` for this adapter. Install matching controllers in the world. ApplyJointForce requires `/model/<model>/joint/<joint>/cmd_force`.
+Set `GZ_JOINT_MAP` to a mounted JSON file to start the Rust/r2r subscriber and merge `std_msgs/msg/Float64` → `gz.msgs.Double` rules into a temporary copy of the default or `GZ_BRIDGE_CONFIG` file. Leave it unset for bridge-only operation. Use a nonempty array of `joint_command` sensor fields with unique names and unique Gazebo topics. Topics must be nonempty, at most 65,535 UTF-8 bytes, and different from `/`. Spaces, `~`, `//`, `@` and `:=` are forbidden. Reserve the ROS namespace `/joint_command` for this adapter. Install matching controllers in the world. ApplyJointForce requires `/model/<model>/joint/<joint>/cmd_force`.
 
 Isaac forwards all `sensor_msgs/msg/JointState` arrays to its articulation controller and reads drive modes from USD. Here the JSON map selects one field per joint. The node ignores other fields silently for zero or NaN and logs a warning for any other finite value. It still applies the selected value, including zero. A selected NaN or an omitted joint leaves the previous command in effect. Send zero to stop applying effort.
 
@@ -64,9 +91,5 @@ docker run --rm --network host --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
-
-## PLANNED
-
-Automatic generation of bridge YAML from scene sensors is planned.
 
 [Migration plan](SOURCE.md) · [License (Apache-2.0)](LICENSE)

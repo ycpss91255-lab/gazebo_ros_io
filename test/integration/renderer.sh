@@ -22,3 +22,9 @@ check_renderer() {
         }
     '
 }
+
+check_sim_renderer() {
+    local sim=$1 sim_home
+    sim_home=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$sim" | sed -n 's/^HOME=//p')
+    docker cp "$sim:${sim_home:?Missing simulator HOME}/.gz/rendering/ogre2.log" - | tar -xO | check_renderer
+}

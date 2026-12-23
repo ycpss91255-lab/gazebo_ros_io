@@ -34,15 +34,13 @@ pub fn parse(input: &str) -> Result<Vec<Joint>, String> {
         {
             return Err(format!("invalid or duplicate joint {name:?}"));
         }
-        if !topic.starts_with('/')
+        if topic.is_empty()
+            || topic == "/"
             || topic.len() > 65535
-            || topic[1..].split('/').any(|s| {
-                s.is_empty()
-                    || !s
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-            })
-            || !topics.insert(topic)
+            || topic.contains([' ', '~', '@'])
+            || topic.contains("//")
+            || topic.contains(":=")
+            || !topics.insert(topic.trim_matches('/'))
         {
             return Err(format!("invalid or duplicate gz topic {topic:?}"));
         }

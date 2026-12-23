@@ -20,14 +20,41 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-在儲存庫根目錄執行測試，將 `GZ_IMAGE` 設為不含 ROS 且支援 `gz-up headless` 的本機 OSRF Harmonic 映像標籤。兩項測試都要求安裝 `gz-harmonic`，拒絕含有 `/opt/ros` 的映像，且不會下載模擬器映像。僅在 Jazzy 側車中設定 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
+所有整合測試僅支援從 Gazebo `3e5b0a7` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。測試不會下載模擬器映像。
+
+橋接和關節測試也可以將 `GZ_IMAGE` 設為本機映像標籤。兩項測試都執行 `gz-up headless`，要求安裝 `gz-harmonic`，並拒絕含有 `/opt/ros` 的映像。僅在 Jazzy 側車中設定 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
 ```sh
-GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
-GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
+GZ_IMAGE="$SIM" bash test/integration/run.sh
+GZ_IMAGE="$SIM" bash test/integration/joints.sh
 ```
 
-`run.sh` 預設為 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 環境中，可設定 `IT_RENDERER=d3d12` 啟用硬體算繪。測試會印出 Gazebo 的 Ogre2 算繪器。選項無效、找不到算繪器名稱或名稱與設定不符時，測試會失敗。
+`run.sh` 和 `layer.sh` 預設為 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 環境中，可設定 `IT_RENDERER=d3d12` 啟用硬體算繪。測試會印出 Gazebo 的 Ogre2 算繪器。選項無效、找不到算繪器名稱或名稱與設定不符時，測試會失敗。
+
+## 場景驅動程式外掛
+
+準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `3e5b0a7`）。將 `SIM` 設為完整參照 `name@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
+
+外掛程式根據場景中偵測到的感測器與關節命令自動產生 `bridge.yaml` 和 `joints.json`。測試使用 `gz_ros_io:plugin` 和本專案的側車。請勿同時啟用 Gazebo 暫時提供的 `gz_devkit.ros_bridge:setup` 和側車。探針分別驗證 PosePublisher 透過 `/robot/link.poses` 和 `/robot/link.poses_static` 傳至 `/tf` 的 `robot/arm` 與傳至 `/tf_static` 的 `robot/base`，並另外檢查 DiffDrive 里程計。
+
+將 `sim:local` 換成本機標籤，從輸出中複製一個完整參照並指定給 `SIM`。使用 Docker 傳統映像儲存區時，在本機建置且從未推送的映像可能沒有儲存庫摘要。若輸出為空，請使用本機已有儲存庫摘要的映像。映像 ID 無法取代儲存庫摘要。
+
+```bash
+docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' sim:local
+```
+
+```sh
+SIM_IMAGE="$SIM" bash layer/build.sh
+GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
+```
+
+也可在模擬器掛載 `$PWD/layer:/opt/gz-io:ro`，設定 `GZ_IO_PLUGIN_PATH=/opt/gz-io`、`GZ_IO_PLUGIN=gz_ros_io:plugin` 和上述四個網路變數，再執行場景驅動程式。兩端以相同數字 UID 共用專用的 `GZ_IO_DIR`，模擬器可寫入，側車唯讀。每次啟動都為兩端的 `GZ_IO_SESSION` 設定同一個全新 UUID。側車最多等候 `GZ_IO_TIMEOUT` 秒（預設 60 秒），兩次核對執行 ID 後採用模擬器的網路設定與產生的檔案。關節清單為空時只啟動橋接器。
+
+每種只有一個時使用下表名稱，同種類有多個時加上感測器名稱，例如 `/front/camera/image`。RGB 與深度相機分開計算。校正主題 `/camera/camera_info` 和 `/depth/camera_info` 採用與對應影像相同的前綴。GPU LiDAR 使用掃描資料及 Gazebo 主題後加 `/points` 的點雲。外掛會在警告中指明未知的感測器種類並跳過該種類。重複主題、Actuators 和共用關節命令主題都會中止啟動。
+
+外掛程式測試在啟動前檢查兩個映像，並在容器啟動後再次核對固定版本。CI 檢查 OSRF Noble 套件與建置出的 Jazzy 側車。完整的 Compose 整合測試將另行加入 CI。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 檢查本機無 ROS 映像。gz-transport 與 gz-msgs 在模擬器端固定為 `13.7.1 / 10.4.0`，側車端固定為 `13.7.1 / 10.4.0`。各端版本須完全符合指定值，每個函式庫的主版本也須兩端一致。
+
+所有動態 `Pose_V` 來源共用 `/tf`。外掛將以 `_static` 結尾的 TF 主題視為靜態，轉送到 `/tf_static`。`Sensor` 記錄沒有靜態標記。自訂動態主題請避免以 `_static` 結尾，否則也會轉送到 `/tf_static`。側車採用 transient local 持久性，晚加入且要求此設定的訂閱者也能收到保留的變換。Jazzy 的 `ros_gz_bridge` 無法將單筆 `Pose` 轉成 `TFMessage`。外掛會發出警告，只跳過該來源。請在 PosePublisher 設定 `<use_pose_vector_msg>true</use_pose_vector_msg>` 以啟用 TF。
 
 ## 已驗證的 ROS 主題
 
@@ -37,13 +64,13 @@ GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
 | 發布 | `/joint_states` | 關節狀態回饋 |
 | 發布 | `/camera/image`, `/camera/camera_info` | 影像與校正資訊 |
 | 發布 | `/depth`, `/scan`, `/points`, `/imu` | 場景中現有感測器的資料 |
-| 發布 | TF (`/tf`) | 場景可提供的座標系轉換 |
+| 發布 | TF (`/tf`, `/tf_static`) | 場景可提供的座標系轉換 |
 | 訂閱 | `/cmd_vel` | 移動底盤的速度指令 |
 | 訂閱 | `/joint_command` | 依名稱指定關節，按驅動模式傳送位置、速度或力矩／力目標值。略過被動關節。 |
 
 ## /joint_command
 
-將 `GZ_JOINT_MAP` 設為掛載的 JSON 路徑即可啟動 Rust/r2r 訂閱端，並在啟動時為預設或 `GZ_BRIDGE_CONFIG` 指定的設定加入 `std_msgs/msg/Float64` → `gz.msgs.Double` 規則。未設定時只啟動橋接器。使用非空的 `joint_command` 感測器欄位陣列，名稱與 Gazebo 絕對主題各自不可重複。路徑各段限 ASCII 英數字、底線與連字號。保留 ROS 命名空間 `/joint_command`。世界中須配置對應控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
+將 `GZ_JOINT_MAP` 設為掛載的 JSON 路徑即可啟動 Rust/r2r 訂閱端，並在啟動時為預設或 `GZ_BRIDGE_CONFIG` 指定的設定加入 `std_msgs/msg/Float64` → `gz.msgs.Double` 規則。未設定時只啟動橋接器。使用非空的 `joint_command` 感測器欄位陣列，名稱與 Gazebo 主題各自不可重複。主題不可為空字串或 `/`，UTF-8 編碼最多 65,535 位元組，不可包含半形空格、`~`、`//`、`@` 或 `:=`。保留 ROS 命名空間 `/joint_command`。世界中須配置對應控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
 
 Isaac 從 USD 讀取驅動模式，將 `sensor_msgs/msg/JointState` 的所有陣列原樣交給關節控制器。這裡依 JSON 對照表為每個關節選取一個欄位。其他欄位為零或 NaN 時直接忽略，為其他有限值時記錄警告後忽略。選定欄位的值仍會生效，包括零。選定值為 NaN 或省略關節時會保留先前指令。停止施力須傳送零。
 
@@ -64,9 +91,5 @@ docker run --rm --network host --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
-
-## PLANNED
-
-根據場景中的感測器資訊自動產生橋接 YAML 設定檔的功能仍在規劃中。
 
 [遷移計畫](../SOURCE.md) · [授權條款 (Apache-2.0)](../LICENSE)

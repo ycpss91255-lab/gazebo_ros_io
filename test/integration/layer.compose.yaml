@@ -1,0 +1,55 @@
+x-common: &common
+  labels:
+    owner: gazebo_ros_io-4
+  init: true
+  pull_policy: never
+
+x-run: &run
+  GZ_IO_DIR: /io
+  GZ_IO_SESSION: ${GZ_IO_SESSION:?}
+
+x-identity: &identity
+  ROS_DOMAIN_ID: "114"
+  ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+  GZ_IP: 127.0.0.1
+  GZ_PARTITION: ${GZ_IO_SESSION:?}
+
+services:
+  sim:
+    <<: *common
+    network_mode: none
+    image: ${LAYER_IMAGE:?}
+    environment:
+      <<: [*identity, *run]
+      GZ_IO_PLUGIN: gz_ros_io:plugin
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    command: ["bash", "/repo/script/run_scene.sh", "/layer.sdf"]
+    volumes:
+      - ${GZ_SOURCE:?}:/repo:ro
+      - ./layer.sdf:/layer.sdf:ro
+      - io:/io
+  bridge:
+    <<: *common
+    image: ${BRIDGE_IMAGE:?}
+    network_mode: service:sim
+    ipc: none
+    user: "1000:1000"
+    environment:
+      <<: *run
+      HOME: /tmp
+    volumes:
+      - io:/io:ro
+  probe:
+    <<: *common
+    image: ${BRIDGE_IMAGE:?}
+    network_mode: service:sim
+    ipc: none
+    environment: *identity
+    command: ["python3", "-u", "/probe.py"]
+    volumes:
+      - ./layer_probe.py:/probe.py:ro
+
+volumes:
+  io:
+    labels:
+      owner: gazebo_ros_io-4
