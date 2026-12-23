@@ -22,7 +22,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-docker build --label "$label" -t "$image" ../../sidecar
+docker build --label "$label" --load -t "$image" ../../sidecar
 run=(docker run --pull never --label "$label" --init)
 if timeout 15 "${run[@]}" --name "$id-invalid" --network none --ipc=none \
     -e GZ_JOINT_MAP=/bridge/bridge.yaml "$image"; then

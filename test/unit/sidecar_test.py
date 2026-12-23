@@ -24,6 +24,29 @@ class JointLockfileTest(unittest.TestCase):
         self.assertCountEqual(actual, [(name, "0.9.5") for name in names])
 
 
+class SidecarBuildTest(unittest.TestCase):
+    def test_runners_load_sidecar_image(self):
+        script = r"""
+docker() {
+    if [[ $1 == run ]]; then return 0; fi
+    trap - EXIT
+    [[ $1 == build && ${!#} == ../../sidecar ]] || exit 1
+    printf '%s\n' "$@"
+    exit 0
+}
+export -f docker
+bash "$1"
+"""
+        for runner in ("run.sh", "joints.sh"):
+            with self.subTest(runner=runner):
+                result = subprocess.run(
+                    ["bash", "-c", script, "test", runner],
+                    cwd=ROOT / "test/integration", text=True, capture_output=True,
+                    env=dict(os.environ, GZ_IMAGE="local/sim:test", IT_RENDERER="software"))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("--load", result.stdout.splitlines())
+
+
 class SimulatorImageTest(unittest.TestCase):
     def test_rejects_unsupported_sim_before_build(self):
         script = r"""
