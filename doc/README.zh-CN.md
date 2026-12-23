@@ -32,7 +32,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-所有集成测试仅支持从 Gazebo `v0.1.0-rc2` 构建的无 ROS 的 OSRF Harmonic `headless` 镜像，不支持使用 Jazzy vendor 软件包的仿真器。按下文说明将本地镜像的完整摘要引用设为 `SIM`，在仓库根目录运行。测试不会下载仿真器镜像。
+所有集成测试仅支持从 Gazebo `v0.1.0-rc3` 构建的无 ROS 的 OSRF Harmonic `headless` 镜像，不支持使用 Jazzy vendor 软件包的仿真器。按下文说明将本地镜像的完整摘要引用设为 `SIM`，在仓库根目录运行。测试不会下载仿真器镜像。
 
 桥接和关节测试也可以将 `GZ_IMAGE` 设为本地镜像标签。两项测试都运行 `gz-up headless`，要求安装 `gz-harmonic`，并拒绝含有 `/opt/ros` 的镜像。仅在 Jazzy 侧车中设置 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
@@ -45,9 +45,9 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## 场景驱动程序插件
 
-准备本地不含 ROS 的 `headless` 镜像和对应的可读 Gazebo 源码（已测试 `v0.1.0-rc2`）。将 `SIM` 设为完整引用 `name[:tag]@sha256:<64 位十六进制数>`，通过 `SIM_IMAGE` 传给 `layer/build.sh`。脚本拒绝仅含标签的引用、本地不存在的镜像和不匹配的摘要。默认构建器使用临时 localhost 标签。设置 `BUILDX_BUILDER=gazebo_ws` 时，脚本将本地镜像导出为临时 OCI 布局，并将构建结果加载到 Docker。集成测试通过 `GZ_IMAGE` 接收同一引用，构建两个镜像，将源码挂载至 `/repo`，验证传感器数据、关节运动和到墙面的距离，并输出两个容器的库版本及各话题的消息接收数量和按实际时间计算的接收频率。退出时删除容器、数据卷和派生镜像。
+准备本地不含 ROS 的 `headless` 镜像和对应的可读 Gazebo 源码（已测试 `v0.1.0-rc3`）。将 `SIM` 设为完整引用 `name[:tag]@sha256:<64 位十六进制数>`，通过 `SIM_IMAGE` 传给 `layer/build.sh`。脚本拒绝仅含标签的引用、本地不存在的镜像和不匹配的摘要。默认构建器使用临时 localhost 标签。设置 `BUILDX_BUILDER=gazebo_ws` 时，脚本将本地镜像导出为临时 OCI 布局，并将构建结果加载到 Docker。集成测试通过 `GZ_IMAGE` 接收同一引用，构建两个镜像，将源码挂载至 `/repo`，验证传感器数据、关节运动和到墙面的距离，并输出两个容器的库版本及各话题的消息接收数量和按实际时间计算的接收频率。退出时删除容器、数据卷和派生镜像。
 
-插件根据场景中发现的传感器和关节命令自动生成 `bridge.yaml` 和 `joints.json`。测试使用 `gz_ros_io:plugin` 和本项目的边车。请勿同时启用 Gazebo 临时提供的 `gz_devkit.ros_bridge:setup` 和边车。探针分别验证 PosePublisher 通过 `/robot/link.poses` 和 `/robot/link.poses_static` 传至 `/tf` 的 `robot/arm` 与传至 `/tf_static` 的 `robot/base`，并单独检查 DiffDrive 里程计。
+插件根据场景中发现的传感器和关节命令自动生成 `bridge.yaml` 和 `joints.json`。测试使用 `gz_ros_io:plugin` 和本项目的边车。Gazebo rc3 已移除内置桥接器，并拒绝旧的插件设置。探针分别验证 PosePublisher 通过 `/robot/link.poses` 和 `/robot/link.poses_static` 传至 `/tf` 的 `robot/arm` 与传至 `/tf_static` 的 `robot/base`，并单独检查 DiffDrive 里程计。
 
 将 `sim:local` 换成本地标签，从输出中复制一个完整引用并赋给 `SIM`。使用 Docker 经典镜像存储时，本地构建且从未推送的镜像可能没有仓库摘要。若输出为空，请使用本地已有仓库摘要的镜像。镜像 ID 不能代替仓库摘要。
 

@@ -32,7 +32,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-すべての統合テストは Gazebo `v0.1.0-rc2` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+すべての統合テストは Gazebo `v0.1.0-rc3` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
 
 ブリッジとジョイントのテストでは、`GZ_IMAGE` にローカルタグも指定できます。どちらも `gz-up headless` を実行し、`gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 
@@ -45,9 +45,9 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## シーン用プラグイン
 
-ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc2` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
+ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc3` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
 
-プラグインはシーン内で検出したセンサーと関節コマンドから `bridge.yaml` と `joints.json` を自動生成します。テストでは `gz_ros_io:plugin` と本リポジトリのサイドカーを使います。Gazebo が暫定提供する `gz_devkit.ros_bridge:setup` とそのサイドカーは同時に起動しないでください。プローブは PosePublisher の `/robot/link.poses` と `/robot/link.poses_static` から届く `/tf` の `robot/arm` と `/tf_static` の `robot/base` を、DiffDrive のオドメトリとは別に確認します。
+プラグインはシーン内で検出したセンサーと関節コマンドから `bridge.yaml` と `joints.json` を自動生成します。テストでは `gz_ros_io:plugin` と本リポジトリのサイドカーを使います。Gazebo rc3 では内蔵ブリッジが削除され、従来のプラグイン指定は拒否されます。プローブは PosePublisher の `/robot/link.poses` と `/robot/link.poses_static` から届く `/tf` の `robot/arm` と `/tf_static` の `robot/base` を、DiffDrive のオドメトリとは別に確認します。
 
 `sim:local` をローカルタグに置き換え、出力された完全な参照を一つ選んで `SIM` に設定します。Docker の従来のイメージストアでは、ローカルでビルドして一度もプッシュしていないイメージにダイジェストが表示されない場合があります。出力が空なら、ローカルにリポジトリダイジェストがあるイメージを使用してください。イメージ ID は代用できません。
 

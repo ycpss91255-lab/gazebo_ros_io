@@ -1,11 +1,13 @@
 # Gazebo integration and migration
 
-Gazebo [PR #87](https://github.com/ycpss91255-lab/gazebo/pull/87) moved the simulator to Ubuntu 24.04 with ROS-free OSRF Harmonic. The driver and `gz-up` now reject `GZ_BRIDGE_CONFIG`. Set it only in the Jazzy sidecar.
+Gazebo [PR #87](https://github.com/ycpss91255-lab/gazebo/pull/87) moved the simulator to Ubuntu 24.04 with ROS-free OSRF Harmonic. Gazebo rc3 removed the bundled bridge module and the camera and clock YAML examples.
+The driver and `gz-up` reject both `GZ_IO_PLUGIN=gz_devkit.ros_bridge:setup` and a nonempty `GZ_BRIDGE_CONFIG`.
+Set manual bridge configuration only in the Jazzy sidecar. Run one plugin and one sidecar per simulation.
 
 The bridge and joint integration runners require a local ROS-free OSRF Harmonic image in `GZ_IMAGE` with `gz-harmonic` installed and no `/opt/ros` directory. They start `gz-up headless` without pulling the simulator.
 The joint test runs `test/integration/joints.sdf` in Gazebo. The Jazzy sidecar reads `joints.json` via `GZ_JOINT_MAP` and `joints.yaml` via `GZ_BRIDGE_CONFIG`. Its Rust/r2r adapter routes named `/joint_command` targets by drive mode. The probe checks position, velocity limits and acceleration under applied effort through `/joint_states`.
 
-All three integration tests target the ROS-free `headless` image built from [Gazebo `v0.1.0-rc2`](https://github.com/ycpss91255-lab/gazebo/tree/a45291a709881a3a046bfb2dca46040e6a2fa3e1).
+All three integration tests target the ROS-free `headless` image built from [Gazebo `v0.1.0-rc3`](https://github.com/ycpss91255-lab/gazebo/tree/e0e7152881a64d6c8793ce27722f40c33b7431f5).
 The `headless` target runs as UID/GID 1000 by default with Python 3.12.3 and gz-sim 8.16.0.
 The thin layer inherits its entrypoint and user. Compose replaces the idle command with
 `bash /repo/script/run_scene.sh /layer.sdf` using a read-only mount of the matching archive.
@@ -23,12 +25,11 @@ Gazebo [#90](https://github.com/ycpss91255-lab/gazebo/pull/90) added custom Pose
 `framework/gz_devkit/sensors.py`. Static topics have an `_static` suffix.
 The test checks both link transforms and the independent DiffDrive odometry while driving the robot and hinge.
 
-## Migration inventory at `3e5b0a7`
+## Historical migration inventory at `3e5b0a7`
 
 The first column lists paths in the [inventory revision](https://github.com/ycpss91255-lab/gazebo/tree/3e5b0a738979151dd212567e685ce9316b70671c). Replacement paths refer to this repository.
-**Keep the interim bridge until the published layer and sidecar pass startup, sensor, command and shutdown checks against the matching ROS-free sim.**
-Switch Gazebo’s instructions, recipes and CI to the release before deleting their dependencies.
-Run one plugin and one sidecar per simulation.
+The tables record the migration plan at that revision, including prerequisites that have since been met.
+Gazebo rc3 keeps the ROS 2 clients and their CI. Its [drive test](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc3/script/ci/ros_drive.sh) uses the external plugin and sidecar.
 
 ### Bridge and launch
 
@@ -48,7 +49,7 @@ Run one plugin and one sidecar per simulation.
 ### ROS 2 examples
 
 [Gazebo #99](https://github.com/ycpss91255-lab/gazebo/issues/99) keeps the entire `example/ros2` tree and its CI in Gazebo.
-Run the examples there against these published images from this repository, pinned by tag and digest.
+Gazebo rc3 [pins these published rc1 images](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc3/script/ci/ros_io.sh) for its examples. They predate the simulator update in this repository.
 
 - Layer (simulator plus plugin) — `ghcr.io/ycpss91255-lab/gazebo_ros_io:v0.1.0-rc1@sha256:a0a5e36c074a128cd6145fa410973126f6805439763f45e3eac75a3c12a768ab`
 - Sidecar — `ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc1@sha256:8254f7d28dece31a955b9b51e5d6c866b2de1a4e285ff11900624a49c4557d85`
@@ -116,8 +117,7 @@ tested earlier revisions. They support using Gazebo Transport between Harmonic a
 
 ### Bridge cutover
 
-**Keep `framework/gz_devkit/ros_bridge.py` in Gazebo until Gazebo’s documentation and just recipes point to the published I/O layer and the checks below pass.**
-First verify the published layer against the ROS-free simulator, including launch, shutdown and both command and sensor traffic. Switch callers before deleting the module.
+The original plan required verifying launch, shutdown, commands and sensors with the published layer and switching callers before removing the interim bridge. Gazebo completed the cutover in rc3.
 
 | Source | Required change in Gazebo before removal |
 | --- | --- |

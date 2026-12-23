@@ -61,7 +61,7 @@ jobs:
 
   interop:
     env:
-      GZ_IMAGE: &sim ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc2@sha256:e62f98152f842bd59d496f3e1bdf8235581f6f89eb0372ce7d9984032a4a5ae2
+      GZ_IMAGE: &sim ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc3@sha256:2141c97a6a50c054ae38cdd73dc0445cbd80288840f27332f0e9fa8d47899646
       GZ_SOURCE: ${{ github.workspace }}/gazebo
       IT_RENDERER: software
     runs-on: ubuntu-24.04
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ycpss91255-lab/gazebo
-          ref: a45291a709881a3a046bfb2dca46040e6a2fa3e1
+          ref: e0e7152881a64d6c8793ce27722f40c33b7431f5
           path: gazebo
           persist-credentials: false
       - run: docker pull "$GZ_IMAGE"

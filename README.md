@@ -32,7 +32,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc2`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The tests never pull the simulator.
+All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc3`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The tests never pull the simulator.
 
 The bridge and joint tests also accept a local tag in `GZ_IMAGE`. Both run `gz-up headless`, require `gz-harmonic` and reject images containing `/opt/ros`. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 
@@ -45,9 +45,9 @@ For `run.sh` and `layer.sh`, the default is `IT_RENDERER=software` (llvmpipe). S
 
 ## Scene driver plugin
 
-Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `v0.1.0-rc2`). Set `SIM` to the full local reference `name[:tag]@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
+Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `v0.1.0-rc3`). Set `SIM` to the full local reference `name[:tag]@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
 
-The plugin generates `bridge.yaml` and `joints.json` from the sensors and joint commands discovered in the scene. The test selects `gz_ros_io:plugin` and this repository’s sidecar. Leave Gazebo’s interim `gz_devkit.ros_bridge:setup` and its sidecar disabled. The probe checks `robot/arm` on `/tf` and `robot/base` on `/tf_static` from the PosePublisher topics `/robot/link.poses` and `/robot/link.poses_static` separately from DiffDrive odometry.
+The plugin generates `bridge.yaml` and `joints.json` from the sensors and joint commands discovered in the scene. The test selects `gz_ros_io:plugin` and this repository’s sidecar. Gazebo rc3 removed the bundled bridge and rejects the old plugin selection. The probe checks `robot/arm` on `/tf` and `robot/base` on `/tf_static` from the PosePublisher topics `/robot/link.poses` and `/robot/link.poses_static` separately from DiffDrive odometry.
 
 Replace `sim:local` with your local tag and copy one complete reference from the output into `SIM`. Docker’s classic image store may list no digest for a locally built image that has never been pushed. If the list is empty, use an image with a local repository digest. An image ID cannot substitute for it.
 
