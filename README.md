@@ -20,7 +20,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `3e5b0a7`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The tests never pull the simulator.
+All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc2`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The tests never pull the simulator.
 
 The bridge and joint tests also accept a local tag in `GZ_IMAGE`. Both run `gz-up headless`, require `gz-harmonic` and reject images containing `/opt/ros`. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 
@@ -33,7 +33,7 @@ For `run.sh` and `layer.sh`, the default is `IT_RENDERER=software` (llvmpipe). S
 
 ## Scene driver plugin
 
-Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `3e5b0a7`). Set `SIM` to the full local reference `name@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
+Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `v0.1.0-rc2`). Set `SIM` to the full local reference `name[:tag]@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
 
 The plugin generates `bridge.yaml` and `joints.json` from the sensors and joint commands discovered in the scene. The test selects `gz_ros_io:plugin` and this repository’s sidecar. Leave Gazebo’s interim `gz_devkit.ros_bridge:setup` and its sidecar disabled. The probe checks `robot/arm` on `/tf` and `robot/base` on `/tf_static` from the PosePublisher topics `/robot/link.poses` and `/robot/link.poses_static` separately from DiffDrive odometry.
 
@@ -52,7 +52,7 @@ For a mount instead, bind `$PWD/layer:/opt/gz-io:ro` and set `GZ_IO_PLUGIN_PATH=
 
 Single endpoints use the table below. Repeated kinds add the sensor name as a prefix, for example `/front/camera/image`. RGB and depth cameras are counted separately. Calibration uses `/camera/camera_info` and `/depth/camera_info` with the same prefix as the corresponding image. Each GPU lidar supplies a scan and a point cloud from its Gazebo topic plus `/points`. The plugin logs a warning and skips each unknown sensor kind. Duplicate topics, Actuators and shared joint command topics stop attachment.
 
-The plugin test checks both images before startup and verifies the pins again in the running containers. CI checks OSRF Noble packages and the built Jazzy sidecar. Full Compose coverage in CI is planned separately. Run `GZ_IMAGE="$SIM" bash test/integration/versions.sh` to check a local ROS-free image. The gz-transport and gz-msgs pins are `13.7.1 / 10.4.0` for the sim and `13.7.1 / 10.4.0` for the sidecar. Each version must match its pin and both sides must share each library’s major version.
+The plugin test checks both images before startup and verifies the pins again in the running containers. CI pulls the release pinned in `.github/workflows/main.yaml`, compares the simulator and Jazzy sidecar libraries, then runs the bridge, joint and layer tests with software rendering. Run `GZ_IMAGE="$SIM" bash test/integration/versions.sh` to check a local ROS-free image. The gz-transport and gz-msgs pins are `13.7.1 / 10.4.0` for the sim and `13.7.1 / 10.4.0` for the sidecar. Each version must match its pin and both sides must share each library’s major version.
 
 All dynamic `Pose_V` sources share `/tf`. The plugin treats TF topics ending in `_static` as static and routes them to `/tf_static`. The `Sensor` record has no static flag. Avoid custom dynamic topics ending in `_static` because they also route to `/tf_static`. The sidecar uses transient local durability so late subscribers requesting it receive retained transforms. Jazzy’s `ros_gz_bridge` cannot convert a single `Pose` to `TFMessage`. The plugin warns and skips only that source. Set `<use_pose_vector_msg>true</use_pose_vector_msg>` on PosePublisher to enable TF.
 

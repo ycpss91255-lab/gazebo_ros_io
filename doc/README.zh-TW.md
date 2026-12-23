@@ -20,7 +20,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-所有整合測試僅支援從 Gazebo `3e5b0a7` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。測試不會下載模擬器映像。
+所有整合測試僅支援從 Gazebo `v0.1.0-rc2` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。測試不會下載模擬器映像。
 
 橋接和關節測試也可以將 `GZ_IMAGE` 設為本機映像標籤。兩項測試都執行 `gz-up headless`，要求安裝 `gz-harmonic`，並拒絕含有 `/opt/ros` 的映像。僅在 Jazzy 側車中設定 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
@@ -33,7 +33,7 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## 場景驅動程式外掛
 
-準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `3e5b0a7`）。將 `SIM` 設為完整參照 `name@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
+準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `v0.1.0-rc2`）。將 `SIM` 設為完整參照 `name[:tag]@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
 
 外掛程式根據場景中偵測到的感測器與關節命令自動產生 `bridge.yaml` 和 `joints.json`。測試使用 `gz_ros_io:plugin` 和本專案的側車。請勿同時啟用 Gazebo 暫時提供的 `gz_devkit.ros_bridge:setup` 和側車。探針分別驗證 PosePublisher 透過 `/robot/link.poses` 和 `/robot/link.poses_static` 傳至 `/tf` 的 `robot/arm` 與傳至 `/tf_static` 的 `robot/base`，並另外檢查 DiffDrive 里程計。
 
@@ -52,7 +52,7 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 每種只有一個時使用下表名稱，同種類有多個時加上感測器名稱，例如 `/front/camera/image`。RGB 與深度相機分開計算。校正主題 `/camera/camera_info` 和 `/depth/camera_info` 採用與對應影像相同的前綴。GPU LiDAR 使用掃描資料及 Gazebo 主題後加 `/points` 的點雲。外掛會在警告中指明未知的感測器種類並跳過該種類。重複主題、Actuators 和共用關節命令主題都會中止啟動。
 
-外掛程式測試在啟動前檢查兩個映像，並在容器啟動後再次核對固定版本。CI 檢查 OSRF Noble 套件與建置出的 Jazzy 側車。完整的 Compose 整合測試將另行加入 CI。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 檢查本機無 ROS 映像。gz-transport 與 gz-msgs 在模擬器端固定為 `13.7.1 / 10.4.0`，側車端固定為 `13.7.1 / 10.4.0`。各端版本須完全符合指定值，每個函式庫的主版本也須兩端一致。
+外掛程式測試在啟動前檢查兩個映像，並在容器啟動後再次核對固定版本。CI 下載 `.github/workflows/main.yaml` 指定的發行映像，比對模擬器與 Jazzy 側車的函式庫版本，再以軟體算繪執行橋接、關節與外掛層測試。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 檢查本機無 ROS 映像。gz-transport 與 gz-msgs 在模擬器端固定為 `13.7.1 / 10.4.0`，側車端固定為 `13.7.1 / 10.4.0`。各端版本須完全符合指定值，每個函式庫的主版本也須兩端一致。
 
 所有動態 `Pose_V` 來源共用 `/tf`。外掛將以 `_static` 結尾的 TF 主題視為靜態，轉送到 `/tf_static`。`Sensor` 記錄沒有靜態標記。自訂動態主題請避免以 `_static` 結尾，否則也會轉送到 `/tf_static`。側車採用 transient local 持久性，晚加入且要求此設定的訂閱者也能收到保留的變換。Jazzy 的 `ros_gz_bridge` 無法將單筆 `Pose` 轉成 `TFMessage`。外掛會發出警告，只跳過該來源。請在 PosePublisher 設定 `<use_pose_vector_msg>true</use_pose_vector_msg>` 以啟用 TF。
 

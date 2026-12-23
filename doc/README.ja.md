@@ -20,7 +20,7 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-すべての統合テストは Gazebo `3e5b0a7` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+すべての統合テストは Gazebo `v0.1.0-rc2` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
 
 ブリッジとジョイントのテストでは、`GZ_IMAGE` にローカルタグも指定できます。どちらも `gz-up headless` を実行し、`gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 
@@ -33,7 +33,7 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## シーン用プラグイン
 
-ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`3e5b0a7` で検証）。`SIM` に完全な参照 `name@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
+ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc2` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
 
 プラグインはシーン内で検出したセンサーと関節コマンドから `bridge.yaml` と `joints.json` を自動生成します。テストでは `gz_ros_io:plugin` と本リポジトリのサイドカーを使います。Gazebo が暫定提供する `gz_devkit.ros_bridge:setup` とそのサイドカーは同時に起動しないでください。プローブは PosePublisher の `/robot/link.poses` と `/robot/link.poses_static` から届く `/tf` の `robot/arm` と `/tf_static` の `robot/base` を、DiffDrive のオドメトリとは別に確認します。
 
@@ -52,7 +52,7 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 各種類が一つなら下表の名前を使い、複数なら `/front/camera/image` のように先頭にセンサー名を付けます。RGB と深度カメラは別々に数えます。校正情報は `/camera/camera_info` と `/depth/camera_info` に対応する画像と同じ接頭辞を付けます。GPU LiDAR はスキャンと Gazebo トピック末尾に `/points` を付けた点群を使います。未知のセンサー種類は警告に種類名を記録してスキップします。トピック重複、Actuators、関節指令トピックの共有はエラーになります。
 
-プラグインのテストでは起動前に両イメージを検査し、起動後に各コンテナ内で固定バージョンを再確認します。CI は OSRF Noble パッケージとビルドした Jazzy サイドカーを検査します。Compose による統合テストの CI への追加は別途予定しています。`GZ_IMAGE="$SIM" bash test/integration/versions.sh` でローカルの ROS 非依存イメージを検査できます。gz-transport と gz-msgs はシミュレーター側で `13.7.1 / 10.4.0`、サイドカー側で `13.7.1 / 10.4.0` に固定します。各バージョンの完全一致と、ライブラリごとの両側のメジャーバージョンの一致を確認します。
+プラグインのテストでは起動前に両イメージを検査し、起動後に各コンテナ内で固定バージョンを再確認します。CI は `.github/workflows/main.yaml` で固定したリリースイメージを取得し、シミュレーターと Jazzy サイドカーのライブラリを比較してから、ソフトウェアレンダリングでブリッジ、ジョイント、レイヤーのテストを実行します。`GZ_IMAGE="$SIM" bash test/integration/versions.sh` でローカルの ROS 非依存イメージを検査できます。gz-transport と gz-msgs はシミュレーター側で `13.7.1 / 10.4.0`、サイドカー側で `13.7.1 / 10.4.0` に固定します。各バージョンの完全一致と、ライブラリごとの両側のメジャーバージョンの一致を確認します。
 
 動的な `Pose_V` はすべて `/tf` に配信します。プラグインは末尾が `_static` の TF トピックを静的とみなし、`/tf_static` に転送します。`Sensor` には静的かどうかを示すフラグがありません。動的な配信元も末尾が `_static` だと `/tf_static` に転送されるため、この接尾辞は避けてください。サイドカーは耐久性を transient local に設定するため、同じ設定で後から購読しても保持された変換を受信できます。Jazzy の `ros_gz_bridge` は単一の `Pose` を `TFMessage` に変換できません。プラグインは警告を出し、その配信元だけをスキップします。TF を有効にするには PosePublisher で `<use_pose_vector_msg>true</use_pose_vector_msg>` を設定してください。
 

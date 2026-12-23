@@ -71,9 +71,11 @@ unset GZ_IMAGE
 bash layer/build.sh output
 """
         digest = "registry.example:5000/sim@sha256:" + "a" * 64
+        tagged = digest.replace("sim@", "sim:v1.0.0-rc1@")
         for builder in ("", "default", "gazebo_ws"):
             for ref, available, local, error in [
                 (digest, "yes", digest, ""),
+                (tagged, "yes", digest, ""),
                 ("", "no", digest, "name@sha256:"),
                 ("sim:latest", "yes", digest, "name@sha256:"),
                 (digest, "no", digest, "not available locally"),
@@ -90,7 +92,7 @@ bash layer/build.sh output
                     result = run()
                     self.assertEqual(result.returncode == 0, not error, result.stderr)
                     self.assertIn(error, result.stderr)
-                    self.assertEqual("inspected" in result.stderr, ref == digest)
+                    self.assertEqual("inspected" in result.stderr, ref in (digest, tagged))
                     self.assertEqual(list(Path(tmp).iterdir()), [])
                     if error:
                         self.assertEqual(result.stdout, "")
@@ -228,6 +230,17 @@ esac
                     with self.subTest(version=version), self.assertRaises(ValueError):
                         check(role, libraries.replace(version, version + "1"))
 
+    def test_versions_requires_sim_before_build(self):
+        script = """
+unset GZ_IMAGE
+docker() { exit 99; }
+export -f docker
+bash test/integration/versions.sh
+"""
+        result = subprocess.run(["bash", "-c", script], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("GZ_IMAGE", result.stderr)
+
     def test_version_script(self):
         script = """
 docker() {
@@ -263,13 +276,29 @@ bash test/integration/versions.sh sidecar-image
                 build, = [line for line in script.splitlines() if line.endswith(" ../../sidecar")]
                 self.assertIn("--load", build.split())
 
-    def test_sidecar_build(self):
-        job = self.jobs["sidecar-build"]
+    def test_interop(self):
+        job = self.jobs["interop"]
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
-        checkout, build = job["steps"]
+        self.assertIn("pull_request", self.workflow["on"])
+        self.assertNotIn("if", job)
+        self.assertEqual(job["env"]["IT_RENDERER"], "software")
+        self.assertNotIn("BUILDX_BUILDER", job["env"])
+        checkout, source, *steps = job["steps"]
         self.assertRegex(checkout["uses"], r"^actions/checkout@[a-f0-9]{40}$")
         self.assertEqual(checkout["with"]["persist-credentials"], "false")
-        self.assertEqual(build, {"run": "bash test/integration/versions.sh"})
+        self.assertEqual(source["uses"], checkout["uses"])
+        self.assertEqual(source["with"]["repository"], "ycpss91255-lab/gazebo")
+        self.assertRegex(source["with"]["ref"], r"^[0-9a-f]{40}$")
+        self.assertEqual(source["with"]["persist-credentials"], "false")
+        self.assertEqual(job["env"]["GZ_SOURCE"], "${{ github.workspace }}/" + source["with"]["path"])
+        self.assertEqual(steps, [
+            {"run": 'docker pull "$GZ_IMAGE"'},
+            *[{"run": f"bash test/integration/{runner}.sh"} for runner in ("versions", "run", "joints", "layer")],
+        ])
+        self.assertCountEqual(self.jobs["call-release"]["needs"],
+                              ["workflow-test", "rust-test", "interop", "call-docker-build"])
+
+    def test_sidecar_base_images(self):
         stages = [line.split()[1] for line in (self.root / "sidecar/Dockerfile").read_text().splitlines()
                   if line.startswith("FROM ")]
         for image in stages:
@@ -351,7 +380,7 @@ bash test/integration/versions.sh sidecar-image
                     "call-release": {"result": release},
                     "workflow-test": {"result": workflow},
                     "rust-test": {"result": "success"},
-                    "sidecar-build": {"result": "success"},
+                    "interop": {"result": "success"},
                 }
                 result = subprocess.run(
                     ["bash", "-c", step["run"]],
@@ -368,9 +397,9 @@ bash test/integration/versions.sh sidecar-image
                     "call-release": {"result": "skipped"},
                     "workflow-test": {"result": "success"},
                     "rust-test": {"result": result if job == "rust-test" else "success"},
-                    "sidecar-build": {"result": result if job == "sidecar-build" else "success"},
+                    "interop": {"result": result if job == "interop" else "success"},
                 }
-                for job in ("rust-test", "sidecar-build")
+                for job in ("rust-test", "interop")
                 for result in ("failure", "cancelled", "skipped")
             ],
             {},
