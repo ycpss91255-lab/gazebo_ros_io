@@ -49,10 +49,11 @@ Gazebo rc3 keeps the ROS 2 clients and their CI. Its [drive test](https://github
 ### ROS 2 examples
 
 [Gazebo #99](https://github.com/ycpss91255-lab/gazebo/issues/99) keeps the entire `example/ros2` tree and its CI in Gazebo.
-Gazebo rc3 [pins these published rc1 images](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc3/script/ci/ros_io.sh) for its examples. They predate the simulator update in this repository.
+Gazebo rc3’s [CI script](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc3/script/ci/ros_io.sh) pins an earlier release.
+For the examples, use the following published `v0.1.0-rc2` images together. The layer is based on `gazebo-sim:v0.1.0-rc3`.
 
-- Layer (simulator plus plugin) — `ghcr.io/ycpss91255-lab/gazebo_ros_io:v0.1.0-rc1@sha256:a0a5e36c074a128cd6145fa410973126f6805439763f45e3eac75a3c12a768ab`
-- Sidecar — `ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc1@sha256:8254f7d28dece31a955b9b51e5d6c866b2de1a4e285ff11900624a49c4557d85`
+- Layer (simulator plus plugin) — `ghcr.io/ycpss91255-lab/gazebo_ros_io:v0.1.0-rc2@sha256:8b0216da55c3bd8966ba2e3c76660303b4ec7928a30004a5c12c4c79564dffb2`
+- Sidecar — `ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4`
 
 | Gazebo source | What to keep in Gazebo |
 | --- | --- |
