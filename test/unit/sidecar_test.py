@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -12,6 +13,41 @@ ROOT = Path(__file__).resolve().parents[2]
 SIDE = ROOT / "sidecar"
 IDENTITY = dict(ROS_DOMAIN_ID="81", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
                 GZ_PARTITION="test-run", GZ_IP="127.0.0.1")
+
+
+class JointLockfileTest(unittest.TestCase):
+    def test_r2r_versions(self):
+        with (SIDE / "joint/Cargo.lock").open("rb") as lock:
+            packages = tomllib.load(lock)["package"]
+        names = ["r2r", "r2r_actions", "r2r_common", "r2r_macros", "r2r_msg_gen", "r2r_rcl"]
+        actual = [(p["name"], p["version"]) for p in packages if p["name"].startswith("r2r")]
+        self.assertCountEqual(actual, [(name, "0.9.5") for name in names])
+
+
+class SimulatorImageTest(unittest.TestCase):
+    def test_rejects_unsupported_sim_before_build(self):
+        script = r"""
+docker() {
+    [[ $1 == run && " $* " == *" --pull never "* && " $* " == *" $GZ_IMAGE "* ]] || exit 99
+    local check=${!#}
+    bash -ec "${check//\/opt\/ros/$ROS_DIR}"
+}
+dpkg-query() {
+    [[ ${!#} == gz-harmonic && $HARMONIC == installed ]] && echo "install ok installed"
+}
+export -f docker dpkg-query
+bash "$1"
+"""
+        for runner in ("run.sh", "joints.sh"):
+            for ros_dir, harmonic in [("/", "installed"), ("/dev/null", "missing")]:
+                with self.subTest(runner=runner, ros_dir=ros_dir, harmonic=harmonic):
+                    result = subprocess.run(
+                        ["bash", "-c", script, "test", runner],
+                        cwd=ROOT / "test/integration", text=True, capture_output=True,
+                        env=dict(os.environ, GZ_IMAGE="local/sim:test", ROS_DIR=ros_dir,
+                                 HARMONIC=harmonic, IT_RENDERER="software"))
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("ROS-free OSRF Harmonic", result.stderr)
 
 
 class RendererTest(unittest.TestCase):
@@ -81,6 +117,39 @@ class SidecarTest(unittest.TestCase):
             env={"PATH": os.defpath, "PYTHONPATH": self.modules, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
                  "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml"), **env},
         )
+
+    def test_failed_child_reports_exit(self):
+        harness = """
+        /ros_entrypoint.sh() {
+            if [[ $1 == joint-command && $# == 1 ]]; then return 42; fi
+            if [[ $1 == ros2 ]]; then sleep 0.5; fi
+            return 0
+        }
+        source "$0"
+        """
+        result = subprocess.run(
+            ["bash", "-c", harness, SIDE / "start.sh"], capture_output=True, text=True,
+            env={"PATH": os.defpath, "TMPDIR": self.modules,
+                 "GZ_JOINT_MAP": str(ROOT / "test/integration/joints.json"),
+                 "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
+                 "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml")})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected joint node or bridge exit", result.stderr)
+
+    def test_conflicting_command_rules(self):
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        commands = Path(self.modules) / "commands.yaml"
+        commands.write_text(yaml.safe_dump([dict(rule, ros_topic_name="/joint_command/j0",
+                                                gz_topic_name="/motor")]))
+        config = Path(self.modules) / "config.yaml"
+        for override in [dict(ros_topic_name="/joint_command/j0"), dict(gz_topic_name="motor")]:
+            with self.subTest(override=override):
+                config.write_text(yaml.safe_dump([dict(rule, **override)]))
+                result = subprocess.run(
+                    ["python3", SIDE / "validate.py", config, commands],
+                    env=dict(os.environ, PYTHONPATH=self.modules), capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Conflicting joint command bridge rule", result.stderr)
 
     def test_defaults_and_override(self):
         result = self.invoke()
@@ -182,7 +251,7 @@ class SidecarTest(unittest.TestCase):
         self.assertNotIn("owner=gazebo_ros_io-2", source)
         runner = (ROOT / "test/integration/run.sh").read_text()
         self.assertIn("docker build --label owner=gazebo_ros_io-2", runner)
-        self.assertRegex(source, r"^FROM ros:jazzy-ros-base@sha256:[a-f0-9]{64}\n")
+        self.assertRegex(source, r"^FROM ros:jazzy-ros-base@sha256:[a-f0-9]{64} AS bridge\n")
         self.assertIn("ros-jazzy-ros-gz-bridge", source)
         self.assertIn('ENTRYPOINT ["bash", "/bridge/start.sh"]', source)
         self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml", source)

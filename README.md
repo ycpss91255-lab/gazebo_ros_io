@@ -20,13 +20,14 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-From the repository root, set `GZ_IMAGE` to the tag of a local ROS-free OSRF Harmonic image with `gz-up headless`. The test never pulls the simulator.
+From the repository root, set `GZ_IMAGE` to the tag of a local ROS-free OSRF Harmonic image with `gz-up headless`. Both tests require `gz-harmonic` and reject images containing `/opt/ros`. Neither pulls the simulator. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 
 ```sh
 GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
 ```
 
-The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
+For `run.sh`, the default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
 
 ## Verified ROS topics
 
@@ -38,13 +39,34 @@ The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for ha
 | Publish | `/depth`, `/scan`, `/points`, `/imu` | Data from sensors present in the scene |
 | Publish | TF (`/tf`) | Frame transforms available in the scene |
 | Subscribe | `/cmd_vel` | Velocity commands for a mobile base |
+| Subscribe | `/joint_command` | Named joint targets by drive mode (position, velocity or effort). Skip passive joints. |
+
+## /joint_command
+
+Set `GZ_JOINT_MAP` to a mounted JSON file to start the Rust/r2r subscriber and merge `std_msgs/msg/Float64` → `gz.msgs.Double` rules into a temporary copy of the default or `GZ_BRIDGE_CONFIG` file. Leave it unset for bridge-only operation. Use a nonempty array of `joint_command` sensor fields with unique names and unique absolute Gazebo topics. Each path segment accepts letters (ASCII), digits, underscores and hyphens. Reserve the ROS namespace `/joint_command` for this adapter. Install matching controllers in the world. ApplyJointForce requires `/model/<model>/joint/<joint>/cmd_force`.
+
+Isaac forwards all `sensor_msgs/msg/JointState` arrays to its articulation controller and reads drive modes from USD. Here the JSON map selects one field per joint. The node ignores other fields silently for zero or NaN and logs a warning for any other finite value. It still applies the selected value, including zero. A selected NaN or an omitted joint leaves the previous command in effect. Send zero to stop applying effort.
+
+Invalid maps prevent startup. The node logs and rejects the entire message if the name list is empty, a name is empty, unknown or repeated, a nonempty array differs in length from `name`, any value is infinite, or a named joint lacks its mode array.
+
+The map carries no velocity limits. The node forwards velocity unchanged and cannot warn about SDF limits. In the Gazebo JointController test, a 4 rad/s request produced 1 rad/s with an SDF `<velocity>1</velocity>` limit and 4 rad/s without an explicit limit. Gazebo physics clamps the speed. Check `/joint_states` for actual motion.
+
+```json
+[
+  {"name":"arm","mode":"position","topic":"/model/rig/joint/arm/0/cmd_pos"},
+  {"name":"wheel","mode":"velocity","topic":"/model/rig/joint/wheel/cmd_vel"},
+  {"name":"hub","mode":"effort","topic":"/model/rig/joint/hub/cmd_force"}
+]
+```
+
+```sh
+docker run --rm --network host --ipc=none \
+  -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
+  -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
+```
 
 ## PLANNED
 
-Generated configuration and a Rust/r2r joint adapter are planned.
-
-| Direction | Topic or stream | Purpose |
-| --- | --- | --- |
-| Subscribe | `/joint_command` | Named joint targets by drive mode (position, velocity or effort). Skip passive joints. |
+Automatic generation of bridge YAML from scene sensors is planned.
 
 [Migration plan](SOURCE.md) · [License (Apache-2.0)](LICENSE)

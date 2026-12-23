@@ -20,6 +20,24 @@ class RollupTest(unittest.TestCase):
         instructions = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
         self.assertNotRegex("\n".join(instructions), r"\|\|\s*(?:true|:)(?=\s|[;&|)]|$)")
 
+    def test_rust_job(self):
+        job = self.jobs["rust-test"]
+        self.assertRegex(job["container"], r"^rust:1\.93\.1-slim-bookworm@sha256:[a-f0-9]{64}$")
+        self.assertEqual(job["steps"][-1]["run"], "cargo test --locked --manifest-path sidecar/joint/Cargo.toml --lib")
+
+    def test_sidecar_build(self):
+        job = self.jobs["sidecar-build"]
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        checkout, build = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@[a-f0-9]{40}$")
+        self.assertEqual(checkout["with"]["persist-credentials"], "false")
+        self.assertEqual(build, {"run": "docker build sidecar"})
+        stages = [line.split()[1] for line in (self.root / "sidecar/Dockerfile").read_text().splitlines()
+                  if line.startswith("FROM ")]
+        for image in stages:
+            if image != "bridge":
+                self.assertRegex(image, r"@sha256:[a-f0-9]{64}$")
+
     def test_no_continue_on_error(self):
         for name, job in self.jobs.items():
             with self.subTest(job=name):
@@ -94,6 +112,8 @@ class RollupTest(unittest.TestCase):
                     "call-docker-build": {"result": build},
                     "call-release": {"result": release},
                     "workflow-test": {"result": workflow},
+                    "rust-test": {"result": "success"},
+                    "sidecar-build": {"result": "success"},
                 }
                 result = subprocess.run(
                     ["bash", "-c", step["run"]],
@@ -104,6 +124,17 @@ class RollupTest(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
         invalid_needs = [
+            *[
+                {
+                    "call-docker-build": {"result": "success"},
+                    "call-release": {"result": "skipped"},
+                    "workflow-test": {"result": "success"},
+                    "rust-test": {"result": result if job == "rust-test" else "success"},
+                    "sidecar-build": {"result": result if job == "sidecar-build" else "success"},
+                }
+                for job in ("rust-test", "sidecar-build")
+                for result in ("failure", "cancelled", "skipped")
+            ],
             {},
             {"call-release": {"result": "skipped"}},
             {

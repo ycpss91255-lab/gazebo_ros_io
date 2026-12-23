@@ -1,0 +1,51 @@
+<sdf version="1.9">
+  <world name="commands">
+    <gravity>0 0 0</gravity>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <model name="rig">
+      <link name="arm_link"/>
+      <joint name="arm" type="revolute">
+        <parent>world</parent>
+        <child>arm_link</child>
+        <axis><xyz>0 0 1</xyz></axis>
+      </joint>
+      <link name="wheel_link"/>
+      <joint name="wheel" type="revolute">
+        <parent>world</parent>
+        <child>wheel_link</child>
+        <axis><xyz>0 0 1</xyz></axis>
+      </joint>
+      <link name="limited_link"/>
+      <joint name="limited" type="revolute">
+        <parent>world</parent>
+        <child>limited_link</child>
+        <axis><xyz>0 0 1</xyz><limit><velocity>1</velocity></limit></axis>
+      </joint>
+      <link name="hub_link"/>
+      <joint name="hub" type="revolute">
+        <parent>world</parent>
+        <child>hub_link</child>
+        <axis><xyz>0 0 1</xyz></axis>
+      </joint>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>/rig/state</topic>
+      </plugin>
+      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+        <joint_name>arm</joint_name>
+        <p_gain>100</p_gain>
+        <i_gain>0</i_gain>
+        <d_gain>20</d_gain>
+      </plugin>
+      <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+        <joint_name>wheel</joint_name>
+      </plugin>
+      <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+        <joint_name>limited</joint_name>
+      </plugin>
+      <plugin filename="gz-sim-apply-joint-force-system" name="gz::sim::systems::ApplyJointForce">
+        <joint_name>hub</joint_name>
+      </plugin>
+    </model>
+  </world>
+</sdf>

@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
+require_sim_image() {
+    : "${GZ_IMAGE:?Set GZ_IMAGE to a local ROS-free OSRF Harmonic simulator image}"
+    docker run --rm --pull never --label "$1" --network none --entrypoint bash "$GZ_IMAGE" -ec '
+        if [[ -d /opt/ros ]] || ! dpkg-query -W -f="\${Status}" gz-harmonic 2>/dev/null | grep -Fxq "install ok installed"; then
+            echo "GZ_IMAGE must be a ROS-free OSRF Harmonic simulator image with gz-harmonic installed." >&2
+            exit 1
+        fi'
+}
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
+
 cd "$(dirname "$0")"
 source ./renderer.sh
 files=(-f bridge.compose.yaml)
 if [[ $IT_RENDERER == d3d12 ]]; then files+=(-f d3d12.compose.yaml); fi
-: "${GZ_IMAGE:?Set GZ_IMAGE to a local ROS-free OSRF Harmonic simulator image}"
-docker run --rm --pull never --label owner=gazebo_ros_io-2 --network none --entrypoint bash "$GZ_IMAGE" -ec '
-    if [[ -d /opt/ros ]] || ! dpkg-query -W -f="\${Status}" gz-harmonic 2>/dev/null | grep -Fxq "install ok installed"; then
-        echo "GZ_IMAGE must be a ROS-free OSRF Harmonic simulator image with gz-harmonic installed." >&2
-        exit 1
-    fi'
+require_sim_image owner=gazebo_ros_io-2
 export COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME="gz-io-$(cat /proc/sys/kernel/random/uuid)"
 export BRIDGE_IMAGE="gazebo_ros_io-2:$COMPOSE_PROJECT_NAME"
