@@ -43,8 +43,9 @@ jobs:
         run: python3 test/integration/ci_rollup_test.py -v
       - name: Test sidecar configuration and isolation
         run: python3 test/unit/sidecar_test.py -v
+      - run: python3 -B -m unittest discover -s test/unit -p layer_test.py -v
       - name: Lint bridge scripts
-        run: shellcheck -S warning sidecar/*.sh test/integration/*.sh
+        run: shellcheck -S warning sidecar/*.sh layer/*.sh test/integration/*.sh
 
   rust-test:
     runs-on: ubuntu-latest
@@ -65,7 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker build sidecar
+      - run: bash test/integration/versions.sh
 
   call-docker-build:
     needs: workflow-test

@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -61,13 +62,13 @@ dpkg-query() {
 export -f docker dpkg-query
 bash "$1"
 """
-        for runner in ("run.sh", "joints.sh"):
+        for runner in ("run.sh", "joints.sh", "layer.sh"):
             for ros_dir, harmonic in [("/", "installed"), ("/dev/null", "missing")]:
                 with self.subTest(runner=runner, ros_dir=ros_dir, harmonic=harmonic):
                     result = subprocess.run(
                         ["bash", "-c", script, "test", runner],
                         cwd=ROOT / "test/integration", text=True, capture_output=True,
-                        env=dict(os.environ, GZ_IMAGE="local/sim:test", ROS_DIR=ros_dir,
+                        env=dict(os.environ, GZ_IMAGE="local/sim@sha256:" + "a" * 64, GZ_SOURCE="/", ROS_DIR=ros_dir,
                                  HARMONIC=harmonic, IT_RENDERER="software"))
                     self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertIn("ROS-free OSRF Harmonic", result.stderr)
@@ -161,12 +162,16 @@ class SidecarTest(unittest.TestCase):
 
     def test_conflicting_command_rules(self):
         rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
-        commands = Path(self.modules) / "commands.yaml"
-        commands.write_text(yaml.safe_dump([dict(rule, ros_topic_name="/joint_command/j0",
-                                                gz_topic_name="/motor")]))
+        commands = Path(self.modules) / "commands.json"
         config = Path(self.modules) / "config.yaml"
-        for override in [dict(ros_topic_name="/joint_command/j0"), dict(gz_topic_name="motor")]:
-            with self.subTest(override=override):
+        for topic, override in [("motor", dict(ros_topic_name="/joint_command/j0")),
+                                ("motor", dict(gz_topic_name="/motor")),
+                                ("/motor", dict(gz_topic_name="motor")),
+                                ("/motor", dict(gz_topic_name="/motor/")),
+                                ("/motor/", dict(gz_topic_name="/motor"))]:
+            with self.subTest(topic=topic, override=override):
+                command = dict(rule, ros_topic_name="/joint_command/j0", gz_topic_name=topic)
+                commands.write_text(json.dumps([command], ensure_ascii=False), encoding="utf-8")
                 config.write_text(yaml.safe_dump([dict(rule, **override)]))
                 result = subprocess.run(
                     ["python3", SIDE / "validate.py", config, commands],
@@ -177,6 +182,7 @@ class SidecarTest(unittest.TestCase):
     def test_defaults_and_override(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-p qos_overrides./tf_static.publisher.durability:=transient_local", result.stdout)
         for key, value in dict(IDENTITY, ROS_DOMAIN_ID="215", GZ_PARTITION="gazebo_ros_io").items():
             self.assertIn(f"{key}={value}", result.stdout.splitlines())
         with tempfile.NamedTemporaryFile() as config:

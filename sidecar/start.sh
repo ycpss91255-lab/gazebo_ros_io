@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
+if [[ -v GZ_IO_DIR && $# == 0 ]]; then
+    exec python3 /bridge/ready.py
+fi
 . "$(dirname "$0")/defaults.sh"
 profile=$FASTRTPS_DEFAULT_PROFILES_FILE
 [[ -f $profile && -r $profile ]] || bridge_invalid FASTRTPS_DEFAULT_PROFILES_FILE
@@ -13,6 +16,7 @@ fi
 
 config=${GZ_BRIDGE_CONFIG-/bridge/bridge.yaml}
 [[ -f $config && -r $config && -s $config ]] || bridge_invalid GZ_BRIDGE_CONFIG
+tf_qos=(-p qos_overrides./tf_static.publisher.durability:=transient_local)
 if [[ -v GZ_JOINT_MAP ]]; then
     [[ -f $GZ_JOINT_MAP && -r $GZ_JOINT_MAP ]] || bridge_invalid GZ_JOINT_MAP
     work=$(mktemp -d)
@@ -20,7 +24,7 @@ if [[ -v GZ_JOINT_MAP ]]; then
     export GZ_JOINT_MAP="$work/map.json"
     /ros_entrypoint.sh joint-command --bridge > "$work/commands.json"
     /ros_entrypoint.sh python3 /bridge/validate.py "$config" "$work/commands.json" > "$work/merged.yaml"
-    /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$work/merged.yaml" &
+    /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$work/merged.yaml" "${tf_qos[@]}" &
     bridge=$!
     /ros_entrypoint.sh joint-command &
     node=$!
@@ -31,4 +35,4 @@ if [[ -v GZ_JOINT_MAP ]]; then
     exit 1
 fi
 /ros_entrypoint.sh python3 "$(dirname "$0")/validate.py" "$config" || bridge_invalid GZ_BRIDGE_CONFIG
-exec /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$config"
+exec /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$config" "${tf_qos[@]}"

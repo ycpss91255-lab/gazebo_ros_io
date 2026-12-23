@@ -69,6 +69,5 @@ assert os.path.isdir("/dev/shm") and not segments, segments
 status=0
 compose up --pull never --exit-code-from probe --timeout 5 || status=$?
 sim=$(compose ps -aq sim)
-sim_home=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$sim" | sed -n 's/^HOME=//p')
-docker cp "$sim:${sim_home:?Missing simulator HOME}/.gz/rendering/ogre2.log" - | tar -xO | check_renderer
+check_sim_renderer "$sim"
 exit "$status"

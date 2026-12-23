@@ -11,7 +11,7 @@ fn rejects_invalid_maps() {
         ("arm", ""),
         ("arm", "wheel"),
         ("position", "passive"),
-        ("/model", "model"),
+        ("/model", "bad name"),
         ("/model", "//model"),
         (
             "/model/rig/joint/wheel/cmd_vel",
@@ -19,6 +19,23 @@ fn rejects_invalid_maps() {
         ),
     ] {
         assert!(parse(&MAP.replacen(from, to, 1)).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn gazebo_topics() {
+    let arm = "/model/rig/joint/arm/0/cmd_pos";
+    let wheel = "/model/rig/joint/wheel/cmd_vel";
+    let limit = "腕".repeat(21845);
+    assert!(parse(&MAP.replace(arm, &limit)).is_ok());
+    for topic in ["", "/", &format!("{limit}x"), &arm[1..], &format!("{arm}/")] {
+        assert!(parse(&MAP.replace(wheel, topic)).is_err(), "{topic:.40}");
+    }
+    for topic in ["robot.v2/腕", "/motor!"] {
+        assert!(parse(&MAP.replacen("/model", topic, 1)).is_ok());
+    }
+    for topic in ["@", "~", ":=", "a//b"] {
+        assert!(parse(&MAP.replacen("/model", topic, 1)).is_err());
     }
 }
 

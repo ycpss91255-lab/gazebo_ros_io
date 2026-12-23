@@ -1,3 +1,5 @@
+import json
+import re
 import sys
 
 import yaml
@@ -22,17 +24,22 @@ if not isinstance(rules, list) or not rules:
     sys.exit("Expected a nonempty list of bridge rules")
 
 if len(sys.argv) == 3:
-    with open(sys.argv[2]) as commands:
-        extra = yaml.safe_load(commands)
-    topics = {rule["gz_topic_name"] for rule in extra}
+    try:
+        with open(sys.argv[2], encoding="utf-8") as commands:
+            extra = json.load(commands)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        sys.exit(f"Invalid joint command JSON: {error}")
+    if not isinstance(extra, list):
+        sys.exit("Expected a list of joint command bridge rules")
+    topics = {rule["gz_topic_name"].strip("/") for rule in extra}
     for rule in rules:
         if not isinstance(rule, dict):
             sys.exit("Expected a bridge rule mapping")
         ros = rule.get("ros_topic_name") or rule.get("topic_name") or rule.get("gz_topic_name")
         gz = rule.get("gz_topic_name") or rule.get("topic_name") or ros
-        if not nonempty(ros) or not nonempty(gz):
+        if not nonempty(ros) or not isinstance(gz, str) or not gz:
             sys.exit("Invalid bridge topic")
-        if ros.strip("/").split("/")[0] == "joint_command" or "/" + gz.lstrip("/") in topics:
+        if ros.strip("/").split("/")[0] == "joint_command" or gz.strip("/") in topics:
             sys.exit(f"Conflicting joint command bridge rule: {rule}")
     rules.extend(extra)
 
@@ -49,4 +56,5 @@ for index, rule in enumerate(rules, 1):
         sys.exit(f"Unsupported type pair in rule {index}: {pair}")
 
 if len(sys.argv) == 3:
-    yaml.safe_dump(rules, sys.stdout)
+    bridge = json.dumps(rules, ensure_ascii=False, indent=2)
+    print(re.sub(r"[\x7f-\x9f\u2028\u2029\ufffe\uffff]", lambda m: f"\\u{ord(m[0]):04x}", bridge))
