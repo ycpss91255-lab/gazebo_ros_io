@@ -16,7 +16,13 @@ if ! docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' 
 fi
 output=${1:-localhost/gazebo-ros-io:layer}
 context=$(dirname "$0")
-build=(docker build --pull=false --label owner=gazebo_ros_io-4 -t "$output")
+build=(docker build --pull=false -t "$output")
+if (( $# < 2 )); then
+    build+=(--label owner=gazebo_ros_io-4)
+fi
+for label in "${@:2}"; do
+    build+=(--label "$label")
+done
 if [[ -n ${BUILDX_BUILDER:-} && $BUILDX_BUILDER != default ]]; then
     layout=$(mktemp -d)
     trap 'rm -rf "$layout"' EXIT

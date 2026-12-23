@@ -2,6 +2,18 @@
 
 [English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md)
 
+## ビルド済みイメージ
+
+`gazebo_ros_io` は `mujoco_ros_io` と同様にシミュレーターと I/O プラグインをまとめたイメージです。バージョンを固定した ROS なしの Gazebo に GZ_IO プラグインを追加しています。Jazzy のブリッジと関節アダプターは別のコンテナで `gazebo_ros_io-sidecar` を起動して使います。両方の `<tag>` を同じ[リリース](https://github.com/ycpss91255-lab/gazebo_ros_io/releases)のタグに置き換えてください。イメージを厳密に固定するには、リリースノートの `tag@sha256` を含む完全な参照を使います。
+
+```bash
+TAG='<tag>'
+docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io:$TAG"
+docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
+```
+
+## Jazzy / Gazebo Harmonic
+
 Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
 
 Gazebo がチェックアウトごとに確保したドメインを含む 4 項目をそのまま各コンテナに渡します。すべて未設定の場合のみ以下の既定値を使います。シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。

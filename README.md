@@ -2,6 +2,18 @@
 
 [繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md)
 
+## Prebuilt images
+
+Like `mujoco_ros_io`, `gazebo_ros_io` bundles the simulator and its I/O plugin. It adds the GZ_IO plugin to the pinned ROS-free Gazebo simulator. Run `gazebo_ros_io-sidecar` alongside it in a separate container for the Jazzy bridge and joint adapter. Replace `<tag>` with the same [release](https://github.com/ycpss91255-lab/gazebo_ros_io/releases) tag for both images. For reproducible pulls, use the full `tag@sha256` references from the release notes.
+
+```bash
+TAG='<tag>'
+docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io:$TAG"
+docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
+```
+
+## Jazzy / Gazebo Harmonic
+
 The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic over the host network. The bundled YAML matches the integration world. To replace it, mount a complete YAML file in the sidecar and set `GZ_BRIDGE_CONFIG` there to its container path.
 
 Pass all four settings from Gazebo unchanged to each participant, including the domain reserved for the checkout. The defaults below apply only when all four are unset. Choose a distinct domain (1–232) and partition per simulation. Only explicit `SUBNET` enables wider ROS discovery. Gazebo stays on loopback.

@@ -44,8 +44,9 @@ jobs:
       - name: Test sidecar configuration and isolation
         run: python3 test/unit/sidecar_test.py -v
       - run: python3 -B -m unittest discover -s test/unit -p layer_test.py -v
+      - run: python3 test/unit/publish_test.py -v
       - name: Lint bridge scripts
-        run: shellcheck -S warning sidecar/*.sh layer/*.sh test/integration/*.sh
+        run: shellcheck -S warning script/publish-images.sh sidecar/*.sh layer/*.sh test/integration/*.sh
 
   rust-test:
     runs-on: ubuntu-latest
@@ -60,7 +61,7 @@ jobs:
 
   interop:
     env:
-      GZ_IMAGE: ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc2@sha256:e62f98152f842bd59d496f3e1bdf8235581f6f89eb0372ce7d9984032a4a5ae2
+      GZ_IMAGE: &sim ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc2@sha256:e62f98152f842bd59d496f3e1bdf8235581f6f89eb0372ce7d9984032a4a5ae2
       GZ_SOURCE: ${{ github.workspace }}/gazebo
       IT_RENDERER: software
     runs-on: ubuntu-24.04
@@ -81,6 +82,8 @@ jobs:
       - run: bash test/integration/run.sh
       - run: bash test/integration/joints.sh
       - run: bash test/integration/layer.sh
+      - if: github.event_name == 'pull_request'
+        run: bash script/publish-images.sh
 
   call-docker-build:
     needs: workflow-test
@@ -122,3 +125,29 @@ jobs:
               )
             )
           '
+
+  publish-image:
+    needs: [ci-rollup, call-release]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GZ_IMAGE: *sim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash .base/script/ci/verify-tag-on-main.sh
+      - run: docker pull "$GZ_IMAGE"
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: bash script/publish-images.sh "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -2,6 +2,18 @@
 
 [English](../README.md) · [简体中文](../doc/README.zh-CN.md) · [日本語](../doc/README.ja.md)
 
+## 預先建置的映像檔
+
+`gazebo_ros_io` 與 `mujoco_ros_io` 一樣，將模擬器和 I/O 外掛打包在一起。它在固定版本、不含 ROS 的 Gazebo 上加入 GZ_IO 外掛。請另開容器執行 `gazebo_ros_io-sidecar`，提供 Jazzy 橋接器和關節轉接器。將兩個 `<tag>` 換成同一個[發行版本](https://github.com/ycpss91255-lab/gazebo_ros_io/releases)的標籤。若要精確鎖定映像檔，請使用發行說明中含有 `tag@sha256` 的完整參照。
+
+```bash
+TAG='<tag>'
+docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io:$TAG"
+docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
+```
+
+## Jazzy / Gazebo Harmonic
+
 Jazzy 側車容器透過主機網路執行 `ros_gz_bridge`，與 Gazebo Harmonic 通訊。內附的 YAML 對應整合測試場景。如需替換，請在啟動前掛載完整的 YAML，並僅在側車容器中將 `GZ_BRIDGE_CONFIG` 設為容器內的路徑。
 
 請將 Gazebo 的四項設定原樣傳給各容器，包括為該工作目錄保留的網域。僅在四項都未設定時才使用下列預設值。每個模擬應使用不同的網域（1–232）與分區。只有明確指定 `SUBNET` 才會擴大 ROS 探索範圍，Gazebo 仍使用回送介面。

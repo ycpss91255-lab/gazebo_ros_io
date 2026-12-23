@@ -294,6 +294,7 @@ bash test/integration/versions.sh sidecar-image
         self.assertEqual(steps, [
             {"run": 'docker pull "$GZ_IMAGE"'},
             *[{"run": f"bash test/integration/{runner}.sh"} for runner in ("versions", "run", "joints", "layer")],
+            {"if": "github.event_name == 'pull_request'", "run": "bash script/publish-images.sh"},
         ])
         self.assertCountEqual(self.jobs["call-release"]["needs"],
                               ["workflow-test", "rust-test", "interop", "call-docker-build"])
@@ -313,11 +314,27 @@ bash test/integration/versions.sh sidecar-image
                 with self.subTest(job=name, step=index):
                     self.assertNotIn("continue-on-error", step)
 
-    def test_rollup_needs_every_other_job(self):
+    def test_publish_gate(self):
+        job = self.jobs["publish-image"]
+        self.assertCountEqual(job["needs"], ["ci-rollup", "call-release"])
+        self.assertEqual(job["if"], "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')")
+        self.assertEqual(job["env"]["GZ_IMAGE"], self.jobs["interop"]["env"]["GZ_IMAGE"])
+        self.assertEqual([name for name, spec in self.jobs.items()
+                          if spec["permissions"].get("packages") == "write"], ["publish-image"])
+        checkout, verify, pull, login, publish = job["steps"]
+        self.assertEqual(checkout["with"]["fetch-depth"], "0")
+        self.assertEqual(verify["run"], "bash .base/script/ci/verify-tag-on-main.sh")
+        self.assertEqual(pull["run"], 'docker pull "$GZ_IMAGE"')
+        self.assertTrue(login["uses"].startswith("docker/login-action@"))
+        self.assertEqual(publish["run"], 'bash script/publish-images.sh "$GITHUB_REF_NAME"')
+        self.assertIn("python3 test/unit/publish_test.py -v",
+                      [step.get("run") for step in self.jobs["workflow-test"]["steps"]])
+
+    def test_rollup_needs_all_checks_and_release(self):
         self.assertIn("ci-rollup", self.jobs)
         rollup = self.jobs["ci-rollup"]
         self.assertEqual(rollup["if"], "always()")
-        self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup"})
+        self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup", "publish-image"})
 
     def test_merge_queue_trigger(self):
         self.assertEqual(
