@@ -20,13 +20,14 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-ROS を含まず `gz-up headless` が使えるローカルの OSRF Harmonic イメージのタグを `GZ_IMAGE` に指定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+ROS を含まず `gz-up headless` が使えるローカルの OSRF Harmonic イメージのタグを `GZ_IMAGE` に指定し、リポジトリ直下で実行します。どちらのテストも `gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。シミュレーターは自動取得しません。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 
 ```sh
 GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
 ```
 
-既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
+`run.sh` の既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
 
 ## 検証済みの ROS トピック
 
@@ -59,8 +60,9 @@ Isaac は USD から駆動モードを読み取り、`sensor_msgs/msg/JointState
 ```
 
 ```sh
-docker run --rm --network host --ipc=none -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json gazebo_ros_io:bridge
-GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/joints.sh
+docker run --rm --network host --ipc=none \
+  -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
+  -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
 
 ## PLANNED

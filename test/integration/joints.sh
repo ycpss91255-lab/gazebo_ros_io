@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${GZ_IMAGE:?Set GZ_IMAGE to a local simulator image}"
-docker image inspect "$GZ_IMAGE" >/dev/null
+source ./run.sh
+label=owner=gazebo_ros_io-3
+require_sim_image "$label"
 id="joint-$(cat /proc/sys/kernel/random/uuid)"
 image="gazebo_ros_io-3:$id"
-label=owner=gazebo_ros_io-3
 cleanup() {
     local status=$?
     set +e

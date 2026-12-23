@@ -20,13 +20,14 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-在仓库根目录运行测试，将 `GZ_IMAGE` 设为不含 ROS 且支持 `gz-up headless` 的本地 OSRF Harmonic 镜像标签。测试不会下载仿真器镜像。
+在仓库根目录运行测试，将 `GZ_IMAGE` 设为不含 ROS 且支持 `gz-up headless` 的本地 OSRF Harmonic 镜像标签。两项测试都要求安装 `gz-harmonic`，拒绝含有 `/opt/ros` 的镜像，且不会拉取仿真器镜像。仅在 Jazzy 侧车中设置 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
 ```sh
 GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
 ```
 
-默认为 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 环境中，可设置 `IT_RENDERER=d3d12` 启用硬件渲染。测试会输出 Gazebo 的 Ogre2 渲染器。选项无效、找不到渲染器名称或名称与设置不符时，测试会失败。
+`run.sh` 默认为 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 环境中，可设置 `IT_RENDERER=d3d12` 启用硬件渲染。测试会输出 Gazebo 的 Ogre2 渲染器。选项无效、找不到渲染器名称或名称与设置不符时，测试会失败。
 
 ## 已验证的 ROS 话题
 
@@ -59,8 +60,9 @@ Isaac 从 USD 读取驱动模式，将 `sensor_msgs/msg/JointState` 的所有数
 ```
 
 ```sh
-docker run --rm --network host --ipc=none -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json gazebo_ros_io:bridge
-GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/joints.sh
+docker run --rm --network host --ipc=none \
+  -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
+  -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
 
 ## PLANNED

@@ -1,6 +1,11 @@
-# Planned migration from Gazebo
+# Gazebo integration and migration
 
 Gazebo PR #87 moved the simulator to Ubuntu 24.04 with ROS-free OSRF Harmonic. The driver and `gz-up` now reject `GZ_BRIDGE_CONFIG`. Set it only in the Jazzy sidecar.
+
+Both integration runners require a local ROS-free OSRF Harmonic image in `GZ_IMAGE` with `gz-harmonic` installed and no `/opt/ros` directory. They start `gz-up headless` without pulling the simulator.
+The joint test runs `test/integration/joints.sdf` in Gazebo. The Jazzy sidecar reads `joints.json` via `GZ_JOINT_MAP` and `joints.yaml` via `GZ_BRIDGE_CONFIG`. Its Rust/r2r adapter routes named `/joint_command` targets by drive mode. The probe checks position, velocity limits and acceleration under applied effort through `/joint_states`.
+
+## Historical migration checklist
 
 The migration checklist below records the original scope, including work already completed. All paths refer to [gazebo at de9ff0dccd2a0503165ae23f823edd250e8b4093](https://github.com/ycpss91255-lab/gazebo/tree/de9ff0dccd2a0503165ae23f823edd250e8b4093).
 The [Claude evaluation](https://github.com/ycpss91255-lab/gazebo/blob/de9ff0dccd2a0503165ae23f823edd250e8b4093/doc/evaluation/ros-io-split-claude.md)
@@ -24,7 +29,6 @@ First verify the published layer against the ROS-free simulator, including launc
 Keep discovery in `framework/gz_devkit/sensors.py` and the native topics in `example/models/camera_bot/model.sdf` and `example/models/warehouse_robot.sdf`.
 Expose the required sensor topics and joint names, controller modes and targets to the layer.
 The current mapping omits parts of the planned contract. Verify clock, camera calibration, depth, scans, clouds, IMU and available transforms separately.
-Named joint commands need a planned Rust/r2r adapter to route position, velocity or effort to the corresponding controllers.
 
 ## Simulator image and isolation
 

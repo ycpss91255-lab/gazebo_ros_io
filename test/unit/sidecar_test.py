@@ -24,6 +24,32 @@ class JointLockfileTest(unittest.TestCase):
         self.assertCountEqual(actual, [(name, "0.9.5") for name in names])
 
 
+class SimulatorImageTest(unittest.TestCase):
+    def test_rejects_unsupported_sim_before_build(self):
+        script = r"""
+docker() {
+    [[ $1 == run && " $* " == *" --pull never "* && " $* " == *" $GZ_IMAGE "* ]] || exit 99
+    local check=${!#}
+    bash -ec "${check//\/opt\/ros/$ROS_DIR}"
+}
+dpkg-query() {
+    [[ ${!#} == gz-harmonic && $HARMONIC == installed ]] && echo "install ok installed"
+}
+export -f docker dpkg-query
+bash "$1"
+"""
+        for runner in ("run.sh", "joints.sh"):
+            for ros_dir, harmonic in [("/", "installed"), ("/dev/null", "missing")]:
+                with self.subTest(runner=runner, ros_dir=ros_dir, harmonic=harmonic):
+                    result = subprocess.run(
+                        ["bash", "-c", script, "test", runner],
+                        cwd=ROOT / "test/integration", text=True, capture_output=True,
+                        env=dict(os.environ, GZ_IMAGE="local/sim:test", ROS_DIR=ros_dir,
+                                 HARMONIC=harmonic, IT_RENDERER="software"))
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("ROS-free OSRF Harmonic", result.stderr)
+
+
 class RendererTest(unittest.TestCase):
     def check_log(self, request, log):
         env = os.environ.copy()

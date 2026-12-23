@@ -20,13 +20,14 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-From the repository root, set `GZ_IMAGE` to the tag of a local ROS-free OSRF Harmonic image with `gz-up headless`. The test never pulls the simulator.
+From the repository root, set `GZ_IMAGE` to the tag of a local ROS-free OSRF Harmonic image with `gz-up headless`. Both tests require `gz-harmonic` and reject images containing `/opt/ros`. Neither pulls the simulator. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 
 ```sh
 GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/joints.sh
 ```
 
-The default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
+For `run.sh`, the default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
 
 ## Verified ROS topics
 
@@ -59,8 +60,9 @@ The map carries no velocity limits. The node forwards velocity unchanged and can
 ```
 
 ```sh
-docker run --rm --network host --ipc=none -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json gazebo_ros_io:bridge
-GZ_IMAGE=local/gazebo-de9ff0dc:stream bash test/integration/joints.sh
+docker run --rm --network host --ipc=none \
+  -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
+  -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
 
 ## PLANNED
