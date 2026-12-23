@@ -2,20 +2,49 @@
 
 [English](../README.md) · [简体中文](../doc/README.zh-CN.md) · [日本語](../doc/README.ja.md)
 
-本儲存庫是 Gazebo 的 ROS 2 Jazzy I/O 層專案骨架，目前尚未提供橋接器或自訂節點。
+Jazzy 側車容器透過主機網路執行 `ros_gz_bridge`，與 Gazebo Harmonic 通訊。內附的 YAML 對應整合測試場景。如需替換，請在啟動前掛載完整的 YAML，並僅在側車容器中將 `GZ_BRIDGE_CONFIG` 設為容器內的路徑。
 
-規劃中的 Gazebo Harmonic 模擬器映像檔將採用 Ubuntu 24.04 和 OSRF 套件，不含 ROS。獨立的 I/O 層將僅支援 Jazzy，使用 Gazebo Transport 和 `ros_gz_bridge`。自訂節點將使用 Rust 和 `r2r`。
+請將 Gazebo 的四項設定原樣傳給各容器，包括為該工作目錄保留的網域。僅在四項都未設定時才使用下列預設值。每個模擬應使用不同的網域（1–232）與分區。只有明確指定 `SUBNET` 才會擴大 ROS 探索範圍，Gazebo 仍使用回送介面。
 
-## 主題契約（規劃中） — PLANNED
+```sh
+ROS_DOMAIN_ID=215
+ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+GZ_PARTITION=gazebo_ros_io
+GZ_IP=127.0.0.1
+```
+
+所有 ROS 容器都使用映像內的 UDPv4 設定檔與 `--ipc=none`。Jazzy 在 `LOCALHOST` 模式下會加入共享記憶體，因此停用 IPC 時 Fast DDS 會記錄 SHM 註冊錯誤。測試會確認 UDP 實際接收資料、模型移動，以及與使用 `mujoco_ros_io` 預設值的發布者之間的 `/clock` 和 `/joint_states` 雙向隔離。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化會中止。
+
+```sh
+docker build -t gazebo_ros_io:bridge sidecar
+docker run --rm --network host --ipc=none gazebo_ros_io:bridge
+```
+
+在儲存庫根目錄執行測試，將 `GZ_IMAGE` 設為不含 ROS 且支援 `gz-up headless` 的本機 OSRF Harmonic 映像標籤。測試不會下載模擬器映像。
+
+```sh
+GZ_IMAGE=local/gazebo:headless bash test/integration/run.sh
+```
+
+預設為 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 環境中，可設定 `IT_RENDERER=d3d12` 啟用硬體算繪。測試會印出 Gazebo 的 Ogre2 算繪器。選項無效、找不到算繪器名稱或名稱與設定不符時，測試會失敗。
+
+## 已驗證的 ROS 主題
 
 | 方向 | 主題或資料流 | 用途 |
 | --- | --- | --- |
 | 發布 | `/clock` | 模擬時間 |
 | 發布 | `/joint_states` | 關節狀態回饋 |
-| 發布 | 相機影像與 `camera_info` | 影像與校正資訊 |
-| 發布 | 深度影像、雷射掃描、點雲、IMU | 場景中現有感測器的資料 |
+| 發布 | `/camera/image`, `/camera/camera_info` | 影像與校正資訊 |
+| 發布 | `/depth`, `/scan`, `/points`, `/imu` | 場景中現有感測器的資料 |
 | 發布 | TF (`/tf`) | 場景可提供的座標系轉換 |
 | 訂閱 | `/cmd_vel` | 移動底盤的速度指令 |
+
+## PLANNED
+
+設定檔自動產生與 Rust/r2r 關節轉接器仍在規劃中。
+
+| 方向 | 主題或資料流 | 用途 |
+| --- | --- | --- |
 | 訂閱 | `/joint_command` | 依名稱指定關節，按驅動模式傳送位置、速度或力矩／力目標值。略過被動關節。 |
 
 [遷移計畫](../SOURCE.md) · [授權條款 (Apache-2.0)](../LICENSE)

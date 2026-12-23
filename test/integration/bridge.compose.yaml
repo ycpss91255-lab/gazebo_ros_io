@@ -1,0 +1,56 @@
+x-common: &common
+  labels:
+    owner: gazebo_ros_io-2
+  init: true
+  pull_policy: never
+
+services:
+  sim:
+    <<: *common
+    image: ${GZ_IMAGE:?}
+    command: ["gz-up", "headless"]
+    environment:
+      ROS_DOMAIN_ID: ${TEST_DOMAIN:?}
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_PARTITION: gazebo_ros_io
+      GZ_IP: 127.0.0.1
+      GZ_WORLD: /fixtures/world.sdf
+      GZ_RUN: "1"
+      GZ_SIM_EXTRA_ARGS: --headless-rendering
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    volumes:
+      - ./world.sdf:/fixtures/world.sdf:ro
+  bridge:
+    ipc: none
+    network_mode: service:sim
+    <<: *common
+    image: ${BRIDGE_IMAGE:?}
+  mujoco-publisher:
+    <<: *common
+    ipc: none
+    network_mode: service:sim
+    image: ${BRIDGE_IMAGE:?}
+    environment:
+      ROS_DOMAIN_ID: &mujoco_domain "73"
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_PARTITION: mujoco_fixture
+      GZ_IP: 127.0.0.1
+    command: ["python3", "-u", "/probe.py", "publish"]
+    volumes:
+      - ./probe.py:/probe.py:ro
+  probe:
+    environment:
+      MUJOCO_DOMAIN: *mujoco_domain
+    ipc: none
+    network_mode: service:sim
+    <<: *common
+    image: ${BRIDGE_IMAGE:?}
+    command: ["python3", "-u", "/probe.py"]
+    volumes:
+      - ./probe.py:/probe.py:ro
+
+networks:
+  default:
+    internal: true
+    labels:
+      owner: gazebo_ros_io-2

@@ -26,7 +26,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y jq python3-yaml
+          sudo apt-get install -y jq python3-yaml shellcheck
       - name: Verify merge group repository origin
         id: trust
         if: github.event_name == 'merge_group'
@@ -41,6 +41,10 @@ jobs:
         run: exit 1
       - name: Test CI workflow
         run: python3 test/integration/ci_rollup_test.py -v
+      - name: Test sidecar configuration and isolation
+        run: python3 test/unit/sidecar_test.py -v
+      - name: Lint bridge scripts
+        run: shellcheck -S warning sidecar/*.sh test/integration/*.sh
 
   call-docker-build:
     needs: workflow-test

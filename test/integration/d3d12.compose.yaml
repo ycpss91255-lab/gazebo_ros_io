@@ -1,0 +1,16 @@
+services:
+  sim:
+    devices:
+      - /dev/dxg:/dev/dxg
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+    environment:
+      GALLIUM_DRIVER: d3d12
+      LIBGL_ALWAYS_SOFTWARE: !reset null
+    command:
+      - bash
+      - -ec
+      - |
+        unset LIBGL_ALWAYS_SOFTWARE
+        export LD_LIBRARY_PATH="/usr/lib/wsl/lib$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}"
+        exec gz-up headless
