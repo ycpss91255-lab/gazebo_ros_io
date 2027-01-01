@@ -1,6 +1,6 @@
 # gazebo_ros_io
 
-[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [日本語](../doc/README.ja.md)
+[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [日本語](../doc/README.ja.md) · [与 Isaac 的差异（英文）](PARITY.md)
 
 ## 预构建镜像
 

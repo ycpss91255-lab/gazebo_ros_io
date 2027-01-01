@@ -1,6 +1,6 @@
 # gazebo_ros_io
 
-[繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md)
+[繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md) · [Differences from Isaac](doc/PARITY.md)
 
 ## Prebuilt images
 
