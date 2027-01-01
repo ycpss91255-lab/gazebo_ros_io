@@ -12,6 +12,7 @@ ISAAC_3E34DE5 = {
     "script/entrypoint.sh",
     "seed/example/README.md",
     "src/isaac_ros_io/core_graph.py",
+    "src/isaac_ros_io/sensor_io.py",
     "src/isaac_ros_io/sensors.py",
 }
 

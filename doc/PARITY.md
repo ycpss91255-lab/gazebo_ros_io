@@ -18,10 +18,33 @@ Sensor ROS topic names, `frame_id`, publish-rate control and the
 | Joint commands on each graph trigger | Asynchronous | Because the [sidecar](../sidecar/start.sh) runs the [joint adapter](../sidecar/joint/src/main.rs) outside the simulation loop, the adapter processes incoming commands independently of simulation steps. Its 10 ms spin timeout gives no measure of command latency. |
 | Position, velocity and effort arrays forwarded together | One field per joint | Each [mapped controller](../sidecar/joint/src/main.rs) receives one `gz.msgs.Double`. The [router](../sidecar/joint/src/lib.rs) selects the field for the configured drive mode. See `isaac_ros_io/src/isaac_ros_io/core_graph.py`. |
 | Newton velocity-limit warning at attachment | N/A | `isaac_ros_io/src/isaac_ros_io/core_graph.py` warns when Newton ignores authored limits. The [Gazebo map](../layer/gz_ros_io.py) carries no limits. Only the [JointController velocity test](../test/integration/joints.py) checks clamping, expecting 1 rad/s for a 4 rad/s request with the [SDF limit](../test/integration/joints.sdf). |
-| Camera frame skipping and IMU trigger selection | Current behavior | `isaac_ros_io/src/isaac_ros_io/sensors.py` uses `frameSkipCount` for cameras and chooses between playback ticks and physics steps for IMUs. It warns when the source rate is too low or estimated error exceeds 5%. The [Gazebo plugin](../layer/gz_ros_io.py) maps existing message streams, so it has no access to these Isaac publisher controls. |
+| Sensor publish rates | Scene-authored | Isaac defaults cameras and IMUs to playback ticks. For requested rates, `isaac_ros_io/src/isaac_ros_io/sensor_io.py` selects per-sensor or per-kind settings and `isaac_ros_io/src/isaac_ros_io/sensors.py` uses `frameSkipCount` for cameras or gates IMUs on playback ticks or physics steps. It warns when the source rate is too low or estimated error exceeds 5%. RTX LiDAR owns its rate. The [Gazebo scene](../test/integration/world.sdf) sets each sensor’s `update_rate`. |
 | ROS 2 example packages | In Gazebo | Isaac documents its examples in `isaac_ros_io/seed/example/README.md`. Gazebo keeps the clients with [their simulator CI](../SOURCE.md) so it can test them against pinned layer and sidecar images. |
 | ROS domain selection | Separate fallback domain | `isaac_ros_io/script/entrypoint.sh` shows the `ROS_DOMAIN_ID` export only as a commented example. The [sidecar](../sidecar/ready.py) uses Gazebo’s domain and [falls back to 215](../sidecar/defaults.sh) only when all four network settings are unset. This keeps standalone runs isolated from the [MuJoCo fixture](../test/integration/bridge.compose.yaml) on domain 73. |
 | ROS discovery range | Local by default | `isaac_ros_io/script/entrypoint.sh` sets no discovery range. [sidecar/defaults.sh](../sidecar/defaults.sh) defaults to `LOCALHOST` to prevent discovery across hosts unless the operator explicitly selects `SUBNET`. |
 | Fast DDS transport and IPC | Current behavior | Under `LOCALHOST`, Jazzy adds shared memory even with the [UDPv4 profile](../sidecar/fastdds.xml). The [run instructions](../README.md) require `--ipc=none` on all ROS containers to disable that transport. Under `LOCALHOST`, [ROS setup](../sidecar/ipc.sh) exits if the shared memory directory exists. |
 | Mobile base commands | Current behavior | When the simulator declares a `cmd_vel` entry through its I/O interface, the [plugin](../layer/gz_ros_io.py) bridges ROS commands to Gazebo. A single base currently uses `/cmd_vel`. Gazebo keeps the [example publisher and drive test](../SOURCE.md). `isaac_ros_io/seed/example/README.md` describes an example publisher. The Isaac core graph in `isaac_ros_io/src/isaac_ros_io/core_graph.py` has no such subscriber. |
 | Transform publication | Current behavior | For `tf` entries the simulator declares through its I/O interface, the [plugin](../layer/gz_ros_io.py) currently routes `Pose_V` to `/tf` or, for sources ending in `_static`, to `/tf_static`. The [sidecar](../sidecar/start.sh) sets transient local durability for static transforms. Neither `isaac_ros_io/src/isaac_ros_io/core_graph.py` nor `isaac_ros_io/src/isaac_ros_io/sensors.py` defines a TF publisher. |
+
+## Publish rates in the interop scene
+
+The [fixture](../test/integration/world.sdf) sets a 1 ms physics step.
+`/clock` and `/joint_states` follow every step (1000 Hz in simulation time).
+The [bridge](../sidecar/bridge.yaml) forwards sensor outputs at the rates
+authored in the scene.
+
+- The color camera publishes `/camera/image` and `/camera/camera_info` at 10 Hz.
+- The depth camera publishes `/depth` at 10 Hz.
+- The GPU lidar publishes `/scan` and `/points` at 10 Hz.
+- The IMU publishes `/imu` at 30 Hz.
+
+The [hosted interop probe](../test/integration/probe.py) requires at least
+five samples per topic. It compares consecutive simulation timestamps from
+`Clock.clock` or `header.stamp`. The probe polls the isolation domain without
+waiting between callbacks so it can keep up with the two core streams.
+For each core topic, the minimum interval must be exactly one physics step.
+This tolerates missed messages as long as at least one adjacent pair arrives.
+If every pair has a gap, the probe cannot distinguish subscriber loss from
+a slower publisher. For sensors, the median interval must be within one
+physics step of the expected period to allow for step rounding. The probe
+sets no threshold on wall-clock Hz.
