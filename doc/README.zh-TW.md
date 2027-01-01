@@ -18,7 +18,7 @@ Jazzy 側車容器執行 `ros_gz_bridge`，與 Gazebo Harmonic 通訊。內附�
 
 請將 Gazebo 的四項設定原樣傳給各容器，包括為該工作目錄保留的網域。僅在四項都未設定時才使用下列預設值。每個模擬應使用不同的網域（1–232）與分區。只有明確指定 `SUBNET` 才會擴大 ROS 探索範圍，Gazebo 仍使用回送介面。
 
-在 `LOCALHOST` 模式下，使用 `--network bridge` 啟動名為 `sim` 的模擬器，不發布任何連接埠。側車和所有 ROS 用戶端都使用 `--network container:sim --ipc=none`。單靠 `GZ_IP=127.0.0.1` 無法阻擋 Gazebo Transport 中繼注入。僅在 `SUBNET` 模式下讓兩個容器使用 `--network host`，並在各端設定探索範圍。此時中繼可注入訊息。
+在 `LOCALHOST` 模式下，使用 `--network bridge` 啟動名為 `sim` 的模擬器，不發布任何連接埠。側車和所有 ROS 用戶端都使用 `--network container:sim --ipc=none`。預設情況下（未指定靜態對等端），模擬器網路命名空間外的 ROS 程序（包括主機上的程序）將不再探索到主題。單靠 `GZ_IP=127.0.0.1` 無法阻擋 Gazebo Transport 中繼注入。僅在 `SUBNET` 模式下讓兩個容器使用 `--network host`，並在各端設定探索範圍。此時中繼可注入訊息。
 
 ```sh
 ROS_DOMAIN_ID=215
@@ -29,7 +29,7 @@ GZ_IP=127.0.0.1
 
 在 `LOCALHOST` 模式下，只有從此處原始碼建置的側車才會將 Fast DDS UDPv4 限制在回送介面。其他網路命名空間的參與者即使指定靜態對等端，也無法接收 ROS 主題或傳入 ROS 指令。這項限制不涵蓋 Gazebo transport。`SUBNET` 仍可使用所有介面。限制僅適用於載入所選設定檔的參與者。若以 `FASTRTPS_DEFAULT_PROFILES_FILE` 指定其他路徑，啟動腳本只接受與所選設定檔逐位元組相同的檔案。略過啟動腳本的程序也必須自行載入相同設定檔。
 
-已發布的 rc2 側車早於回送介面允許清單的引入，因此同一 Docker 網橋上的 ROS 用戶端指定靜態對等端後可能收到其主題，但尚未在 rc2 上實測。
+已發布的 rc2 側車早於回送介面允許清單的引入，因此同一 Docker 網橋上或 Docker 主機上的 ROS 用戶端指定靜態對等端後可能收到其主題，但尚未在 rc2 上實測。
 
 所有 ROS 容器都使用映像內的 UDPv4 設定檔與 `--ipc=none`。測試會確認 UDP 實際接收資料、模型移動，以及與使用 `mujoco_ros_io` 預設值的發布者之間的 `/clock` 和 `/joint_states` 雙向隔離。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化會中止。
 
