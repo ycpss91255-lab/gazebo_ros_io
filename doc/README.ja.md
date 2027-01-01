@@ -1,6 +1,6 @@
 # gazebo_ros_io
 
-[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md)
+[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md) · [Isaac との違い（英語）](PARITY.md)
 
 ## ビルド済みイメージ
 
