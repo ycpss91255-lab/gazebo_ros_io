@@ -57,8 +57,8 @@ The entrypoint leaves the discovery range unset. With `LOCALHOST` explicitly
 selected, two stock Jazzy rclpy participants using the first profile and
 `--ipc=none` reproduced the gap. A listener in another Docker network
 namespace pointing a static peer at the publisher received 50/50 samples.
-This measures the UDP profile only. Isaac Sim, Humble and the TCP profiles
-were not tested.
+This measures the UDP profile only, on Jazzy. Isaac Sim, Humble and the TCP
+profiles were not tested. **Isaac data pending (paused)**.
 
 This repository is stricter under `LOCALHOST`. In the [integration test](../test/integration/isolation.py),
 the outside listener received 50/50 local samples on each return path before
