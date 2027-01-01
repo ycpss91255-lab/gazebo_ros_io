@@ -42,7 +42,7 @@ class LayerTest(unittest.TestCase):
         rules = self.publish(sensor("joint_command", "Double", "/arm", "arm", "effort"),
                              sensor("cmd_vel", "Twist"), sensor("lidar_2d", "LaserScan", "/ray"),
                              sensor("lidar_3d", "LaserScan", "/ray"))
-        self.assertEqual([r["ros_topic_name"] for r in rules], ["/clock", "/cmd_vel", "/scan", "/points"])
+        self.assertEqual([r["ros_topic_name"] for r in rules], ["/clock", "/cmd_vel", "front/scan", "front/points"])
         self.assertEqual(rules[1]["direction"], "ROS_TO_GZ")
         self.assertEqual(rules[-1]["gz_topic_name"], "/ray/points")
         self.assertEqual(rules[-1]["gz_type_name"], "gz.msgs.PointCloudPacked")
@@ -54,7 +54,7 @@ class LayerTest(unittest.TestCase):
 
     def test_multiple(self):
         rules = self.publish(sensor("rgb", "Image"), sensor("rgb", "Image", "/rear", "rear"))
-        self.assertEqual([r["ros_topic_name"] for r in rules[1:]], ["/front/camera/image", "/rear/camera/image"])
+        self.assertEqual([r["ros_topic_name"] for r in rules[1:]], ["front/image_raw", "rear/image_raw"])
         self.assertEqual(json.loads(self.files["joints.json"]), [])
 
     def test_camera_families(self):
@@ -63,10 +63,40 @@ class LayerTest(unittest.TestCase):
             cameras.append(sensor("depth", "Image", "/range", "range"))
             infos = [sensor("camera_info", "CameraInfo", c.topic + "/info", c.name) for c in cameras]
             rules = self.publish(*cameras, *infos)
-            prefixes = [""] if len(names) == 1 else ["/front", "/rear"]
             self.assertEqual([r["ros_topic_name"] for r in rules[1:]],
-                             [p + "/camera/image" for p in prefixes] + ["/depth"]
-                             + [p + "/camera/camera_info" for p in prefixes] + ["/depth/camera_info"])
+                             [c.name + "/" + suffix for suffix in ("image_raw", "camera_info") for c in cameras])
+
+    def test_sensor_frames(self):
+        rules = self.publish(sensor("imu", "IMU", "/raw", "_gyro"),
+                             sensor("rgb", "Image"), sensor("camera_info", "CameraInfo", "/info"),
+                             sensor("lidar_2d", "LaserScan", "/ray", "top"),
+                             sensor("lidar_3d", "LaserScan", "/ray", "top"))
+        self.assertEqual([r.get("frame_id") for r in rules], [None, "_gyro", "front", "front", "top", "top"])
+        self.assertEqual(rules[1]["ros_topic_name"], "_gyro/data")
+        self.assertTrue(all(r["publisher_queue"] == 10 for r in rules[1:]))
+
+    def test_invalid_single_name(self):
+        for name in ("", "9eye", "a/b", "a-b", "眼", "joint_command"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.publish(sensor("imu", "IMU", name=name))
+
+    def test_duplicate_frame(self):
+        for other in ("imu", "depth"):
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                self.publish(sensor("rgb", "Image"), sensor(other, "IMU" if other == "imu" else "Image", "/b"))
+
+    def test_lidar_rate(self):
+        for rate in (0, 17):
+            ray = sensor("lidar_2d", "LaserScan", "/ray")
+            ray.rate = rate
+            with patch("subprocess.run", return_value=SimpleNamespace(stdout="", stderr="", returncode=0)) as run:
+                self.publish(ray)
+                if rate:
+                    run.assert_not_called()
+                else:
+                    run.assert_called_once()
+                    self.assertIn("/ray/set_rate", run.call_args.args[0])
+                    self.assertIn("data: 10", run.call_args.args[0])
 
     def test_custom_pose_topics(self):
         for dynamic, static in [("/robot.v2/links", "/robot.v2/links_static"),
@@ -94,7 +124,7 @@ class LayerTest(unittest.TestCase):
                              sensor("joint_command", "Double", command_topic, mode="velocity"))
         _, bridge, joints = snapshot(self.root, "fresh", 1)
         self.assertEqual(yaml.safe_load(bridge), rules)
-        command = dict(ros_topic_name="/joint_command/j0", gz_topic_name=json.loads(joints)[0]["topic"],
+        command = dict(ros_topic_name="/_gz_joint_test/j0", gz_topic_name=json.loads(joints)[0]["topic"],
                        ros_type_name="std_msgs/msg/Float64", gz_type_name="gz.msgs.Double")
         self.assertEqual(command["gz_topic_name"], command_topic)
         commands = self.root / "commands.json"
@@ -284,7 +314,7 @@ class LayerTest(unittest.TestCase):
 
 
 class ProbeTest(unittest.TestCase):
-    def run_probe(self, moving, ready_at=5, missing=None):
+    def run_probe(self, moving, ready_at=5, missing=None, bad_encoding=None):
         ros = MagicMock()
         node = ros.create_node.return_value
         callbacks = {}
@@ -308,11 +338,19 @@ class ProbeTest(unittest.TestCase):
                 "/joint_states": SimpleNamespace(name=["hinge"], position=[delta]),
                 "/tf": SimpleNamespace(transforms=[odom] if missing == "arm" else [arm, odom]),
                 "/tf_static": SimpleNamespace(transforms=[] if missing == "base" else [base]),
-                "/scan": SimpleNamespace(ranges=[3 - delta]),
+                "/lidar/scan": SimpleNamespace(ranges=[3 - delta]),
             }
             for topic, callback in callbacks.items():
-                if topic != "/imu" or seconds >= ready_at:
-                    callback(messages.get(topic))
+                if topic != "/imu/data" or seconds >= ready_at:
+                    msg = messages.get(topic)
+                    if topic.count("/") == 2:
+                        msg = msg or SimpleNamespace()
+                        stamp = SimpleNamespace(sec=0, nanosec=seconds * 100_000_000)
+                        msg.header = SimpleNamespace(frame_id=topic.split("/")[1], stamp=stamp)
+                        msg.encoding = "rgb8" if topic.startswith("/color/") else "32FC1"
+                        if topic == bad_encoding:
+                            msg.encoding = "mono8"
+                    callback(msg)
             callbacks["/clock"](None)
 
         ros.spin_once.side_effect = spin
@@ -331,9 +369,14 @@ class ProbeTest(unittest.TestCase):
     def assert_topic_stats(self):
         lines = self.output.getvalue().splitlines()
         self.assertIn("/clock messages=20 rate=2.00 Hz over 10.00 s", lines)
-        for topic in ("/joint_states", "/tf", "/tf_static", "/camera/image", "/camera/camera_info", "/depth",
-                      "/depth/camera_info", "/points", "/scan", "/imu"):
+        for topic in ("/joint_states", "/tf", "/tf_static", "/color/image_raw", "/color/camera_info", "/depth/image_raw",
+                      "/depth/camera_info", "/lidar/points", "/lidar/scan", "/imu/data"):
             self.assertIn(f"{topic} messages=10 rate=1.00 Hz over 10.00 s", lines)
+
+    def test_encoding(self):
+        for topic in ("/color/image_raw", "/depth/image_raw"):
+            with self.subTest(topic=topic), self.assertRaisesRegex(AssertionError, "mono8"):
+                self.run_probe(True, bad_encoding=topic)
 
     def test_topic_counts_and_rates(self):
         self.run_probe(True)

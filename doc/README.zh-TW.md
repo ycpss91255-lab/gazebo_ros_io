@@ -35,11 +35,12 @@ GZ_IP=127.0.0.1
 
 ### 本機 ROS 工具
 
-確認網域 215 未使用後，在儲存庫根目錄的同一個 Bash 工作階段執行以下指令。rc4 模擬器載入測試世界，rc2 側車執行獨立橋接器。用戶端使用相同的設定與 UDPv4 設定檔，輸出一筆 `/clock` 訊息。
+確認網域 215 未使用後，在儲存庫根目錄的同一個 Bash 工作階段執行以下指令。rc4 模擬器載入測試世界，從本版原始碼建置的側車執行獨立橋接器。用戶端使用相同的設定與 UDPv4 設定檔，輸出一筆 `/clock` 訊息。
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
-SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+SIDE=localhost/gazebo-ros-io:sidecar
+docker build -t "$SIDE" sidecar
 settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
@@ -126,7 +127,23 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 也可在模擬器掛載 `$PWD/layer:/opt/gz-io:ro`，設定 `GZ_IO_PLUGIN_PATH=/opt/gz-io`、`GZ_IO_PLUGIN=gz_ros_io:plugin` 和上述四個網路變數，再執行場景驅動程式。兩端以相同數字 UID 共用專用的 `GZ_IO_DIR`，模擬器可寫入，側車唯讀。每次啟動都為兩端的 `GZ_IO_SESSION` 設定同一個全新 UUID。側車最多等候 `GZ_IO_TIMEOUT` 秒（預設 60 秒），兩次核對執行 ID 後採用模擬器的網路設定與產生的檔案。關節清單為空時只啟動橋接器。
 
-每種只有一個時使用下表名稱，同種類有多個時加上感測器名稱，例如 `/front/camera/image`。RGB 與深度相機分開計算。校正主題 `/camera/camera_info` 和 `/depth/camera_info` 採用與對應影像相同的前綴。GPU LiDAR 使用掃描資料及 Gazebo 主題後加 `/points` 的點雲。外掛會在警告中指明未知的感測器種類並跳過該種類。重複主題、Actuators 和共用關節命令主題都會中止啟動。
+下表適用於從本版原始碼建置的模擬器層與側車，也適用於上方的獨立橋接器。已發布的 rc2、rc3 映像仍使用舊名稱。感測器主題為 `/<namespace>/<sensor>/<suffix>`，命名空間預設為空。SDF 感測器名稱就是 `header.frame_id`，須符合 `[A-Za-z_][A-Za-z0-9_]*`。名稱無效、座標框架或主題重複、與核心主題衝突時會拒絕啟動。
+
+v0.1.0 的 RGB-D 需在 SDF 放一顆 `camera`（rgb8）和一顆 `depth_camera`（32FC1）。探索機制不支援 `rgbd_camera`，v0.2 計畫將它拆成 `<name>_color` 和 `<name>_depth`。每顆相機發布 `image_raw` 和 `camera_info`。一顆 `gpu_lidar` 依 SDF 的 `update_rate` 同時發布 `scan` 和 `points`，省略時外掛預設為模擬時間 10 Hz。IMU 發布 `data`。
+
+將 `GZ_ROS_ARGS` 用引號包成一個字串傳給側車，由 `shlex.split` 解析。第一個 `__ns` 套用至相對名稱。每個鍵以最後一個 `-p` 指定絕對主題。相機與 IMU 使用 `topics.<sensor>`，相機的 `camera_info` 跟著影像移到同一層。LiDAR 請分別使用 `topics.<lidar>.scan` 和 `topics.<lidar>.points`。省略 LiDAR 子鍵或對其他感測器使用子鍵都會導致啟動失敗。
+
+套用參數後，每個主題以第一個符合的 `-r` 重新映射。使用 `-r __node:=x` 或 `-r __name:=x` 命名橋接節點。六個絕對核心主題 `/clock`、`/joint_states`、`/joint_command`、`/cmd_vel`、`/tf`、`/tf_static` 不受 `__ns` 影響，皆可明確重新映射。關節轉接器跟隨 `/joint_command` 的映射，靜態 TF 保留 transient local 持久性。即使場景未使用，也會檢查全部六個主題。最終名稱衝突時會列出雙方來源並停止啟動。
+
+在上方本機範例停止容器前執行下列指令，可收到 `/cam/camera_info`。影像與 IMU 分別送到 `/cam/raw` 和 `/bot/gyro`。
+
+```bash
+docker stop sim-bridge
+docker run -d --rm --init --name sim-bridge "${client[@]}" \
+  -e GZ_ROS_ARGS='--ros-args -r __node:=x -r __ns:=/bot -r /clock:=/sim/clock -p topics.color:=/cam/raw -r imu/data:=gyro -p topics.lidar.scan:=/s -p topics.lidar.points:=/p' "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /cam/camera_info sensor_msgs/msg/CameraInfo --once
+```
 
 外掛程式測試在啟動前檢查兩個映像，並在容器啟動後再次核對固定版本。CI 下載 `.github/workflows/main.yaml` 指定的發行映像，比對模擬器與 Jazzy 側車的函式庫版本，再以軟體算繪執行橋接、關節與外掛層測試。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 檢查本機無 ROS 映像。gz-transport 與 gz-msgs 在模擬器端固定為 `13.7.1 / 10.4.0`，側車端固定為 `13.7.1 / 10.4.0`。各端版本須完全符合指定值，每個函式庫的主版本也須兩端一致。
 
@@ -138,13 +155,15 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 | --- | --- | --- |
 | 發布 | `/clock` | 模擬時間 |
 | 發布 | `/joint_states` | 關節狀態回饋 |
-| 發布 | `/camera/image`, `/camera/camera_info` | 影像與校正資訊 |
-| 發布 | `/depth`, `/scan`, `/points`, `/imu` | 場景中現有感測器的資料 |
+| 發布 | `/color/image_raw`, `/color/camera_info` | 影像與校正資訊 |
+| 發布 | `/depth/image_raw`, `/depth/camera_info`, `/lidar/scan`, `/lidar/points`, `/imu/data` | 場景中現有感測器的資料 |
 | 發布 | TF (`/tf`, `/tf_static`) | 場景可提供的座標系轉換 |
 | 訂閱 | `/cmd_vel` | 移動底盤的速度指令 |
 | 訂閱 | `/joint_command` | 依名稱指定關節，按驅動模式傳送位置、速度或力矩／力目標值。略過被動關節。 |
 
 ## /joint_command
+
+各側車的內部主題名稱（`/_gz_joint_*`）可能隨時變更。請勿直接訂閱這些主題。
 
 將 `GZ_JOINT_MAP` 設為掛載的 JSON 路徑即可啟動 Rust/r2r 訂閱端，並在啟動時為預設或 `GZ_BRIDGE_CONFIG` 指定的設定加入 `std_msgs/msg/Float64` → `gz.msgs.Double` 規則。未設定時只啟動橋接器。使用非空的 `joint_command` 感測器欄位陣列，名稱與 Gazebo 主題各自不可重複。主題不可為空字串或 `/`，UTF-8 編碼最多 65,535 位元組，不可包含半形空格、`~`、`//`、`@` 或 `:=`。保留 ROS 命名空間 `/joint_command`。世界中須配置對應控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
 

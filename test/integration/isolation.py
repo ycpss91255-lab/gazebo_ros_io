@@ -28,7 +28,6 @@ joint = node.create_publisher(JointState, "/joint_command", 10)
 velocity = set()
 position = set()
 node.create_subscription(Twist, "/echo", lambda msg: velocity.add(msg.linear.x), qos_profile_sensor_data)
-node.create_subscription(Float64, "/joint_command/j0", lambda msg: position.add(msg.data), 100)
 
 
 def spin(seconds):
@@ -62,7 +61,11 @@ def synchronize():
 
 
 synchronize()
-spin(5)
+spin(4)
+for topic, types in node.get_topic_names_and_types():
+    if topic.startswith("/_gz_joint_") and topic.endswith("/j0") and "std_msgs/msg/Float64" in types:
+        node.create_subscription(Float64, topic, lambda msg: position.add(msg.data), 100)
+spin(1)
 for sequence in range(1, 51):
     send(float(-sequence if outside else sequence))
 spin(3)

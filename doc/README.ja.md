@@ -35,11 +35,12 @@ GZ_IP=127.0.0.1
 
 ### ローカルの ROS ツール
 
-ドメイン 215 が空いていることを確認し、リポジトリのルートから同じ Bash セッションで実行します。rc4 シミュレーターでテスト用ワールドを開き、rc2 サイドカーで単独のブリッジを起動します。クライアントは同じ設定と UDPv4 プロファイルで `/clock` を 1 件表示します。
+ドメイン 215 が空いていることを確認し、リポジトリのルートから同じ Bash セッションで実行します。rc4 シミュレーターでテスト用ワールドを開き、このソースからビルドしたサイドカーで単独のブリッジを起動します。クライアントは同じ設定と UDPv4 プロファイルで `/clock` を 1 件表示します。
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
-SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+SIDE=localhost/gazebo-ros-io:sidecar
+docker build -t "$SIDE" sidecar
 settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
@@ -126,7 +127,23 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 マウントする場合はシミュレーターに `$PWD/layer:/opt/gz-io:ro`、`GZ_IO_PLUGIN_PATH=/opt/gz-io`、`GZ_IO_PLUGIN=gz_ros_io:plugin` と上記のネットワーク変数 4 項目を設定し、シーンドライバーを実行します。同じ数値 UID で専用の `GZ_IO_DIR` を共有し、サイドカーは読み取り専用にします。起動ごとに新しい UUID を両方の `GZ_IO_SESSION` に指定します。サイドカーは最大 `GZ_IO_TIMEOUT` 秒（既定 60 秒）待ち、実行 ID を二度確認してシミュレーターの通信設定と生成ファイルを使います。関節リストが空ならブリッジだけを起動します。
 
-各種類が一つなら下表の名前を使い、複数なら `/front/camera/image` のように先頭にセンサー名を付けます。RGB と深度カメラは別々に数えます。校正情報は `/camera/camera_info` と `/depth/camera_info` に対応する画像と同じ接頭辞を付けます。GPU LiDAR はスキャンと Gazebo トピック末尾に `/points` を付けた点群を使います。未知のセンサー種類は警告に種類名を記録してスキップします。トピック重複、Actuators、関節指令トピックの共有はエラーになります。
+下表の名前は、このソースからビルドしたレイヤーとサイドカー、および上記の単独ブリッジに適用されます。公開済みの rc2、rc3 イメージは従来の名前を使います。センサートピックは `/<namespace>/<sensor>/<suffix>` で、名前空間の既定値は空です。SDF のセンサー名を `header.frame_id` に使います。名前は `[A-Za-z_][A-Za-z0-9_]*` に合わせてください。名前が無効な場合や、フレームやトピックが重複する場合、コアトピックと衝突する場合は起動できません。
+
+v0.1.0 で RGB-D を使うには、SDF に `camera`（rgb8）と `depth_camera`（32FC1）を 1 台ずつ置きます。`rgbd_camera` は検出対象外です。v0.2 では `<name>_color` と `<name>_depth` に分割する予定です。各カメラは `image_raw` と `camera_info` を配信します。1 台の `gpu_lidar` は SDF の `update_rate` に従って `scan` と `points` を配信します。省略時はプラグインがシミュレーション時間で 10 Hz に設定します。IMU は `data` を配信します。
+
+`GZ_ROS_ARGS` は引用符で囲んで 1 つの文字列としてサイドカーに渡します。`shlex.split` で解析し、最初の `__ns` を相対名に適用します。キーごとに最後の `-p` で絶対トピック名を指定します。カメラと IMU には `topics.<sensor>` を使います。カメラの `camera_info` は画像と同じ階層に移ります。LiDAR には `topics.<lidar>.scan` と `topics.<lidar>.points` を個別に指定します。LiDAR のサブキーを省略した場合や、他のセンサーにサブキーを指定した場合は起動に失敗します。
+
+パラメーター適用後、各トピックに最初に一致した `-r` が適用されます。`-r __node:=x` または `-r __name:=x` でブリッジノードに名前を付けます。絶対名のコアトピック `/clock`、`/joint_states`、`/joint_command`、`/cmd_vel`、`/tf`、`/tf_static` は `__ns` の影響を受けず、明示的にリマップできます。関節アダプターは `/joint_command` のリマップに従い、静的 TF は transient local の耐久性を維持します。シーンで使わない場合も 6 件すべてを検査し、最終名が重複すると両方の指定元を表示して起動を中止します。
+
+上のローカル例でコンテナを停止する前に次を実行すると、`/cam/camera_info` を受信できます。画像と IMU はそれぞれ `/cam/raw` と `/bot/gyro` に届きます。
+
+```bash
+docker stop sim-bridge
+docker run -d --rm --init --name sim-bridge "${client[@]}" \
+  -e GZ_ROS_ARGS='--ros-args -r __node:=x -r __ns:=/bot -r /clock:=/sim/clock -p topics.color:=/cam/raw -r imu/data:=gyro -p topics.lidar.scan:=/s -p topics.lidar.points:=/p' "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /cam/camera_info sensor_msgs/msg/CameraInfo --once
+```
 
 プラグインのテストでは起動前に両イメージを検査し、起動後に各コンテナ内で固定バージョンを再確認します。CI は `.github/workflows/main.yaml` で固定したリリースイメージを取得し、シミュレーターと Jazzy サイドカーのライブラリを比較してから、ソフトウェアレンダリングでブリッジ、ジョイント、レイヤーのテストを実行します。`GZ_IMAGE="$SIM" bash test/integration/versions.sh` でローカルの ROS 非依存イメージを検査できます。gz-transport と gz-msgs はシミュレーター側で `13.7.1 / 10.4.0`、サイドカー側で `13.7.1 / 10.4.0` に固定します。各バージョンの完全一致と、ライブラリごとの両側のメジャーバージョンの一致を確認します。
 
@@ -138,13 +155,15 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 | --- | --- | --- |
 | 配信 | `/clock` | シミュレーション時刻 |
 | 配信 | `/joint_states` | 関節の状態フィードバック |
-| 配信 | `/camera/image`, `/camera/camera_info` | 画像とキャリブレーション情報 |
-| 配信 | `/depth`, `/scan`, `/points`, `/imu` | シーンに存在するセンサーのデータ |
+| 配信 | `/color/image_raw`, `/color/camera_info` | 画像とキャリブレーション情報 |
+| 配信 | `/depth/image_raw`, `/depth/camera_info`, `/lidar/scan`, `/lidar/points`, `/imu/data` | シーンに存在するセンサーのデータ |
 | 配信 | TF (`/tf`, `/tf_static`) | シーンから取得できる座標系の変換 |
 | 購読 | `/cmd_vel` | 移動台車の速度指令 |
 | 購読 | `/joint_command` | 関節名を指定し、駆動モードに応じて位置、速度、力またはトルクの目標値を送信。受動関節は除外。 |
 
 ## /joint_command
+
+各サイドカーの内部トピック名（`/_gz_joint_*`）は予告なく変わることがあります。これらのトピックを直接購読しないでください。
 
 マウントした JSON のパスを `GZ_JOINT_MAP` に設定すると、Rust/r2r の購読ノードが起動し、既定または `GZ_BRIDGE_CONFIG` で指定した設定に `std_msgs/msg/Float64` → `gz.msgs.Double` の規則が加わります。未設定時はブリッジのみ起動します。`joint_command` センサーのフィールドを空でない配列で指定します。名前と Gazebo トピックはそれぞれ一意にします。トピックは UTF-8 で 65,535 バイト以内とし、空文字列と `/` は使えません。半角スペース、`~`、`//`、`@`、`:=` は使用禁止です。ROS の `/joint_command` 名前空間を予約し、ワールドに対応するコントローラーを配置します。ApplyJointForce のトピックは `/model/<model>/joint/<joint>/cmd_force` 固定です。
 

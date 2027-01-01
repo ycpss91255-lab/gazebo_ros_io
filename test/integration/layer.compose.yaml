@@ -36,6 +36,7 @@ services:
     environment:
       <<: *run
       HOME: /tmp
+      GZ_ROS_ARGS: ${TEST_SENSOR_ARGS:-}
     volumes:
       - io:/io:ro
   probe:
@@ -43,7 +44,9 @@ services:
     image: ${BRIDGE_IMAGE:?}
     network_mode: service:sim
     ipc: none
-    environment: *identity
+    environment:
+      <<: *identity
+      TEST_SENSOR_ARGS: ${TEST_SENSOR_ARGS:-}
     command: ["python3", "-u", "/probe.py"]
     volumes:
       - ./layer_probe.py:/probe.py:ro

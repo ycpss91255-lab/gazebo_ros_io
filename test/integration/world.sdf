@@ -23,10 +23,10 @@
     <model name="robot">
       <link name="base">
         <sensor name="color" type="camera">
-          <topic>/camera/image</topic>
+          <topic>/color/image_raw</topic>
           <update_rate>10</update_rate>
           <camera>
-            <camera_info_topic>/camera/camera_info</camera_info_topic>
+            <camera_info_topic>/color/camera_info</camera_info_topic>
             <image><width>64</width><height>48</height></image>
           </camera>
         </sensor>
@@ -34,6 +34,7 @@
           <topic>/depth</topic>
           <update_rate>10</update_rate>
           <camera>
+            <camera_info_topic>/camera_info</camera_info_topic>
             <image><width>64</width><height>48</height></image>
             <clip><near>0.1</near><far>10</far></clip>
           </camera>

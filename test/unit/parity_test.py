@@ -23,7 +23,7 @@ class ParityTest(unittest.TestCase):
     def test_evidence_paths(self):
         self.assertTrue(PARITY.is_file(), "Missing doc/PARITY.md")
         document = PARITY.read_text(encoding="utf-8")
-        rows = [line for line in document.splitlines() if line.startswith("|")][2:]
+        rows = [line for line in document.split("## Publish rates")[0].splitlines() if line.startswith("|")][2:]
         self.assertTrue(rows, "Missing parity table")
         for row in rows:
             self.assertRegex(row.split("|")[-2], LINK)

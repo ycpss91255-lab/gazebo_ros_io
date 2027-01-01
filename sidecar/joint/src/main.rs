@@ -5,7 +5,8 @@ use std::{env, fs, time::Duration};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let map = parse(&fs::read_to_string(env::var("GZ_JOINT_MAP")?)?)?;
-    let topic = |index| format!("/joint_command/j{index}");
+    let prefix = env::var("GZ_JOINT_PREFIX")?;
+    let topic = |index| format!("{prefix}/j{index}");
     if env::args().nth(1).as_deref() == Some("--bridge") {
         let rules: Vec<_> = map
             .iter()

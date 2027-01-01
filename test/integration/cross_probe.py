@@ -8,6 +8,10 @@ from rclpy.qos import qos_profile_sensor_data
 import layer_probe
 
 
+LEGACY = {"/color/image_raw": "/camera/image", "/color/camera_info": "/camera/camera_info",
+          "/depth/image_raw": "/depth", "/lidar/points": "/points", "/lidar/scan": "/scan", "/imu/data": "/imu"}
+
+
 def vacant(node):
     end = time.monotonic() + 5
     while time.monotonic() < end:
@@ -21,7 +25,7 @@ def vacant(node):
 def observe(node, witness):
     seen = set()
     for topic, kind in layer_probe.topics.items():
-        node.create_subscription(kind, topic, lambda msg, t=topic: seen.add(t),
+        node.create_subscription(kind, LEGACY.get(topic, topic), lambda msg, t=topic: seen.add(t),
                                  qos_profile_sensor_data)
     if not witness:
         print("listening")
@@ -45,7 +49,7 @@ def observe(node, witness):
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "positive":
-        layer_probe.main(report_rates=False)
+        layer_probe.main(report_rates=False, aliases=LEGACY, legacy=True)
         print("moved")
     else:
         rclpy.init()

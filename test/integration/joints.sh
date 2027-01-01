@@ -43,3 +43,4 @@ docker logs "$id-bridge" 2>&1 | grep -F 'Warning: ignoring position=-3 for wheel
 if docker logs "$id-bridge" 2>&1 | grep -F 'Warning: ignoring' | grep -vF 'position=-3 for wheel'; then
     exit 1
 fi
+BRIDGE_IMAGE="$image" bash joint_remap.sh

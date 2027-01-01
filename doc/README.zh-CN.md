@@ -35,11 +35,12 @@ GZ_IP=127.0.0.1
 
 ### 本机 ROS 工具
 
-确认域 215 空闲后，在仓库根目录的同一个 Bash 会话中运行以下命令。rc4 仿真器加载测试世界，rc2 边车运行独立网桥。客户端使用相同的设置和 UDPv4 配置文件，输出一条 `/clock` 消息。
+确认域 215 空闲后，在仓库根目录的同一个 Bash 会话中运行以下命令。rc4 仿真器加载测试世界，从本版源码构建的边车运行独立网桥。客户端使用相同的设置和 UDPv4 配置文件，输出一条 `/clock` 消息。
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
-SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+SIDE=localhost/gazebo-ros-io:sidecar
+docker build -t "$SIDE" sidecar
 settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
@@ -126,7 +127,23 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 也可在模拟器挂载 `$PWD/layer:/opt/gz-io:ro`，设置 `GZ_IO_PLUGIN_PATH=/opt/gz-io`、`GZ_IO_PLUGIN=gz_ros_io:plugin` 和上述四个网络变量，再运行场景驱动程序。两端使用相同数字 UID 共享专用的 `GZ_IO_DIR`，模拟器可写，边车只读。每次启动都为两端的 `GZ_IO_SESSION` 设置同一个全新 UUID。边车最多等待 `GZ_IO_TIMEOUT` 秒（默认 60 秒），两次核对运行 ID 后使用模拟器的网络设置和生成的文件。关节列表为空时只启动桥接器。
 
-每种只有一个时使用下表名称，同类有多个时加上传感器名称，例如 `/front/camera/image`。RGB 和深度相机分别计数。标定话题 `/camera/camera_info` 和 `/depth/camera_info` 使用与对应图像相同的前缀。GPU LiDAR 使用扫描数据和 Gazebo 话题末尾加 `/points` 的点云。插件会在警告中指明未知的传感器类型并跳过该类型。重复话题、Actuators 和共用关节命令话题都会中止启动。
+下表适用于从本版源码构建的仿真器层和边车，也适用于上面的独立网桥。已发布的 rc2、rc3 镜像仍使用旧名称。传感器话题为 `/<namespace>/<sensor>/<suffix>`，命名空间默认为空。SDF 传感器名称就是 `header.frame_id`，须符合 `[A-Za-z_][A-Za-z0-9_]*`。名称无效、坐标系或话题重复、与核心话题冲突时会拒绝启动。
+
+v0.1.0 的 RGB-D 需在 SDF 中放一个 `camera`（rgb8）和一个 `depth_camera`（32FC1）。发现机制不支持 `rgbd_camera`，v0.2 计划将它拆成 `<name>_color` 和 `<name>_depth`。每个相机发布 `image_raw` 和 `camera_info`。一个 `gpu_lidar` 按 SDF 的 `update_rate` 同时发布 `scan` 和 `points`，省略时插件默认为仿真时间 10 Hz。IMU 发布 `data`。
+
+将 `GZ_ROS_ARGS` 用引号括成一个字符串传给边车，由 `shlex.split` 解析。第一个 `__ns` 作用于相对名称。每个键以最后一个 `-p` 指定绝对话题。相机与 IMU 使用 `topics.<sensor>`，相机的 `camera_info` 跟随图像移到同一层。LiDAR 请分别使用 `topics.<lidar>.scan` 和 `topics.<lidar>.points`。省略 LiDAR 子键或对其他传感器使用子键都会导致启动失败。
+
+应用参数后，每个话题按第一个匹配的 `-r` 重映射。使用 `-r __node:=x` 或 `-r __name:=x` 命名网桥节点。六个绝对核心话题 `/clock`、`/joint_states`、`/joint_command`、`/cmd_vel`、`/tf`、`/tf_static` 不受 `__ns` 影响，均可显式重映射。关节适配器跟随 `/joint_command` 的映射，静态 TF 保留 transient local 持久性。即使场景未使用，也会检查全部六个话题。最终名称冲突时会列出双方来源并停止启动。
+
+在上面的本机示例停止容器前运行以下命令，可收到 `/cam/camera_info`。图像和 IMU 分别发往 `/cam/raw` 和 `/bot/gyro`。
+
+```bash
+docker stop sim-bridge
+docker run -d --rm --init --name sim-bridge "${client[@]}" \
+  -e GZ_ROS_ARGS='--ros-args -r __node:=x -r __ns:=/bot -r /clock:=/sim/clock -p topics.color:=/cam/raw -r imu/data:=gyro -p topics.lidar.scan:=/s -p topics.lidar.points:=/p' "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /cam/camera_info sensor_msgs/msg/CameraInfo --once
+```
 
 插件测试在启动前检查两个镜像，并在容器启动后再次核对固定版本。CI 拉取 `.github/workflows/main.yaml` 指定的发布镜像，比较仿真器与 Jazzy 边车的库版本，再使用软件渲染运行桥接、关节和插件层测试。可用 `GZ_IMAGE="$SIM" bash test/integration/versions.sh` 检查本地无 ROS 镜像。gz-transport 和 gz-msgs 在模拟器端固定为 `13.7.1 / 10.4.0`，边车端固定为 `13.7.1 / 10.4.0`。各端版本须完全符合指定值，每个库的主版本也须两端一致。
 
@@ -138,13 +155,15 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 | --- | --- | --- |
 | 发布 | `/clock` | 仿真时间 |
 | 发布 | `/joint_states` | 关节状态反馈 |
-| 发布 | `/camera/image`, `/camera/camera_info` | 图像与标定信息 |
-| 发布 | `/depth`, `/scan`, `/points`, `/imu` | 场景中已有传感器的数据 |
+| 发布 | `/color/image_raw`, `/color/camera_info` | 图像与标定信息 |
+| 发布 | `/depth/image_raw`, `/depth/camera_info`, `/lidar/scan`, `/lidar/points`, `/imu/data` | 场景中已有传感器的数据 |
 | 发布 | TF (`/tf`, `/tf_static`) | 场景可提供的坐标系变换 |
 | 订阅 | `/cmd_vel` | 移动底盘的速度指令 |
 | 订阅 | `/joint_command` | 按名称指定关节，根据驱动模式发送位置、速度或力矩／力目标值。跳过被动关节。 |
 
 ## /joint_command
+
+各边车的内部话题名称（`/_gz_joint_*`）可能随时变更。请勿直接订阅这些话题。
 
 将 `GZ_JOINT_MAP` 设为挂载的 JSON 路径即可启动 Rust/r2r 订阅端，并在启动时为默认或 `GZ_BRIDGE_CONFIG` 指定的配置添加 `std_msgs/msg/Float64` → `gz.msgs.Double` 规则。未设置时只启动桥接器。使用非空的 `joint_command` 传感器字段数组，名称与 Gazebo 话题各自不可重复。话题不能为空或 `/`，UTF-8 编码最多 65,535 字节，不能包含半角空格、`~`、`//`、`@` 或 `:=`。保留 ROS 命名空间 `/joint_command`。世界中须配置对应控制器，ApplyJointForce 固定使用 `/model/<model>/joint/<joint>/cmd_force`。
 

@@ -19,12 +19,13 @@ PHYSICS_STEP_NS = 1_000_000
 EXPECTED_PERIOD_NS = {
     "/clock": PHYSICS_STEP_NS,
     "/joint_states": PHYSICS_STEP_NS,
-    "/camera/image": 1e9 / 10,
-    "/camera/camera_info": 1e9 / 10,
-    "/depth": 1e9 / 10,
-    "/scan": 1e9 / 10,
-    "/points": 1e9 / 10,
-    "/imu": 1e9 / 30,
+    "/color/image_raw": 1e9 / 10,
+    "/color/camera_info": 1e9 / 10,
+    "/depth/camera_info": 1e9 / 10,
+    "/depth/image_raw": 1e9 / 10,
+    "/lidar/scan": 1e9 / 10,
+    "/lidar/points": 1e9 / 10,
+    "/imu/data": 1e9 / 30,
 }
 MIN_SAMPLES = 5
 
@@ -77,6 +78,8 @@ def main():
 
     def observe(topic, msg):
         nonlocal clock, position
+        if topic in stamps and topic not in ("/clock", "/joint_states"):
+            assert msg.header.frame_id == topic.split("/")[1], (topic, msg.header.frame_id)
         if topic == "/clock":
             assert msg.clock.sec >= 0, "MuJoCo clock reached Gazebo"
             clock = (msg.clock.sec, msg.clock.nanosec)
@@ -88,21 +91,21 @@ def main():
                     position = transform.transform.translation.x
             if position is None:
                 return
-        elif topic == "/scan":
+        elif topic == "/lidar/scan":
             assert msg.ranges
-        elif topic == "/camera/camera_info":
+        elif topic.endswith("/camera_info"):
             assert msg.width and msg.height
-        elif topic == "/imu":
+        elif topic == "/imu/data":
             assert msg.header.frame_id
         elif topic not in seen:
             endian = ">" if msg.is_bigendian else "<"
-            if topic == "/camera/image":
+            if topic == "/color/image_raw":
                 assert msg.encoding == "rgb8" and len(msg.data) == msg.height * msg.step
                 assert len(set(msg.data)) > 2, set(msg.data)
                 offset = msg.height // 2 * msg.step + msg.width // 2 * 3
                 red, green, blue = msg.data[offset:offset + 3]
                 assert red > max(green, blue), (red, green, blue)
-            elif topic == "/depth":
+            elif topic == "/depth/image_raw":
                 assert msg.encoding == "32FC1"
                 offset = msg.height // 2 * msg.step + msg.width // 2 * 4
                 depth = struct.unpack_from(endian + "f", msg.data, offset)[0]
@@ -130,8 +133,9 @@ def main():
             raise AssertionError(f"Gazebo {topic} reached MuJoCo domain {peer}")
 
     topics = {"/clock": Clock, "/joint_states": JointState, "/tf": TFMessage,
-              "/camera/image": Image, "/camera/camera_info": CameraInfo,
-              "/depth": Image, "/points": PointCloud2, "/scan": LaserScan, "/imu": Imu}
+              "/color/image_raw": Image, "/color/camera_info": CameraInfo,
+              "/depth/image_raw": Image, "/depth/camera_info": CameraInfo,
+              "/lidar/points": PointCloud2, "/lidar/scan": LaserScan, "/imu/data": Imu}
     for topic, kind in topics.items():
         control.create_subscription(kind, topic, lambda msg, t=topic: observe(t, msg),
                                     qos_profile_sensor_data)
