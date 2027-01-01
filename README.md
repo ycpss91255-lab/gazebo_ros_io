@@ -32,7 +32,9 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc3`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The tests never pull the simulator.
+To test across two hosts, run `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>`. The script uses host networking and downloads the pinned rc2 images as needed. It fetches the matching Gazebo scene driver on the simulator host unless you set `GZ_SOURCE` to a local rc3 checkout. Both ROS endpoints need `SUBNET` and the same unused domain. The test also checks isolation with `LOCALHOST` and with different domains.
+
+All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc3`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The local tests below never pull the simulator.
 
 The bridge and joint tests also accept a local tag in `GZ_IMAGE`. Both run `gz-up headless`, require `gz-harmonic` and reject images containing `/opt/ros`. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 

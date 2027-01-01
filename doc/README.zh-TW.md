@@ -32,7 +32,9 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-所有整合測試僅支援從 Gazebo `v0.1.0-rc3` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。測試不會下載模擬器映像。
+執行 `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>` 可驗證跨主機通訊。腳本使用主機網路，按需下載已鎖定摘要的 rc2 映像。若未將 `GZ_SOURCE` 設為本機的 rc3 原始碼目錄，腳本會在模擬端下載對應的 Gazebo 場景驅動程式。兩端的 ROS 都要使用 `SUBNET` 和同一個未占用的網域。腳本也會驗證 `LOCALHOST` 及網域不同時的隔離效果。
+
+所有整合測試僅支援從 Gazebo `v0.1.0-rc3` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。以下本機測試不會下載模擬器映像。
 
 橋接和關節測試也可以將 `GZ_IMAGE` 設為本機映像標籤。兩項測試都執行 `gz-up headless`，要求安裝 `gz-harmonic`，並拒絕含有 `/opt/ros` 的映像。僅在 Jazzy 側車中設定 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
