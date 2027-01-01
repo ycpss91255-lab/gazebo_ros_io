@@ -32,7 +32,9 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-すべての統合テストは Gazebo `v0.1.0-rc3` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。シミュレーターは自動取得しません。
+2 台のホストで検証するには `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>` を実行します。ホストネットワークを使い、必要に応じて固定した rc2 イメージを取得します。`GZ_SOURCE` にローカルの rc3 ソースを指定しない場合、シミュレーター側で対応する Gazebo シーンドライバーを取得します。両側の ROS に `SUBNET` と同じ未使用ドメインを設定します。`LOCALHOST` の場合とドメインが異なる場合の分離も検証します。
+
+すべての統合テストは Gazebo `v0.1.0-rc3` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。以下のローカルテストではシミュレーターを自動取得しません。
 
 ブリッジとジョイントのテストでは、`GZ_IMAGE` にローカルタグも指定できます。どちらも `gz-up headless` を実行し、`gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 

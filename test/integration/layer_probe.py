@@ -8,13 +8,15 @@ from sensor_msgs.msg import CameraInfo, Image, Imu, JointState, LaserScan, Point
 from tf2_msgs.msg import TFMessage
 
 
-def main():
+topics = {"/clock": Clock, "/joint_states": JointState, "/tf": TFMessage, "/tf_static": TFMessage,
+          "/camera/image": Image, "/camera/camera_info": CameraInfo,
+          "/depth": Image, "/depth/camera_info": CameraInfo,
+          "/points": PointCloud2, "/scan": LaserScan, "/imu": Imu}
+
+
+def main(report_rates=True):
     rclpy.init()
     node = rclpy.create_node("layer_probe")
-    topics = {"/clock": Clock, "/joint_states": JointState, "/tf": TFMessage, "/tf_static": TFMessage,
-              "/camera/image": Image, "/camera/camera_info": CameraInfo,
-              "/depth": Image, "/depth/camera_info": CameraInfo,
-              "/points": PointCloud2, "/scan": LaserScan, "/imu": Imu}
     expected = {("/tf", "robot/arm"), ("/tf_static", "robot/base"), ("/tf", "robot/odom_base")}
     frames = {}
     seen = {}
@@ -67,6 +69,8 @@ def main():
             moved = True
             break
         rclpy.spin_once(node, timeout_sec=0.05)
+    if moved and not report_rates:
+        return
     while time.monotonic() < window_end:
         rclpy.spin_once(node, timeout_sec=0.05)
     for topic, count in counts.items():

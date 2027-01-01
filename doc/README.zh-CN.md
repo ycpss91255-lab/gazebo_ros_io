@@ -32,7 +32,9 @@ docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network host --ipc=none gazebo_ros_io:bridge
 ```
 
-所有集成测试仅支持从 Gazebo `v0.1.0-rc3` 构建的无 ROS 的 OSRF Harmonic `headless` 镜像，不支持使用 Jazzy vendor 软件包的仿真器。按下文说明将本地镜像的完整摘要引用设为 `SIM`，在仓库根目录运行。测试不会下载仿真器镜像。
+运行 `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>` 可验证跨主机通信。脚本使用主机网络，按需下载已锁定摘要的 rc2 镜像。若未将 `GZ_SOURCE` 设为本地的 rc3 源码目录，脚本会在仿真端下载对应的 Gazebo 场景驱动程序。两端的 ROS 都要使用 `SUBNET` 和同一个未占用的域。脚本还会验证 `LOCALHOST` 及域不同时的隔离效果。
+
+所有集成测试仅支持从 Gazebo `v0.1.0-rc3` 构建的无 ROS 的 OSRF Harmonic `headless` 镜像，不支持使用 Jazzy vendor 软件包的仿真器。按下文说明将本地镜像的完整摘要引用设为 `SIM`，在仓库根目录运行。以下本地测试不会下载仿真器镜像。
 
 桥接和关节测试也可以将 `GZ_IMAGE` 设为本地镜像标签。两项测试都运行 `gz-up headless`，要求安装 `gz-harmonic`，并拒绝含有 `/opt/ros` 的镜像。仅在 Jazzy 侧车中设置 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
