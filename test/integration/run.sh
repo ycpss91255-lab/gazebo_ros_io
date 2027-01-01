@@ -66,6 +66,7 @@ node = rclpy.create_node("transport")
 segments = glob.glob("/dev/shm/fastrtps_*")
 assert os.path.isdir("/dev/shm") and not segments, segments
 '
+bash isolation.sh
 status=0
 compose up --pull never --exit-code-from probe --timeout 5 || status=$?
 sim=$(compose ps -aq sim)

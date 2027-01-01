@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PARITY = ROOT / "doc/PARITY.md"
 ISAAC_3E34DE5 = {
     "README.md",
+    "config/fastdds.xml",
+    "seed/config/fastdds.xml",
     "plugin.toml",
     "script/entrypoint.sh",
     "seed/example/README.md",

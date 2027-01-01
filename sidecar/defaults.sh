@@ -20,7 +20,12 @@ case ${ROS_DOMAIN_ID-} in
     *) bridge_invalid ROS_DOMAIN_ID ;;
 esac
 case ${ROS_AUTOMATIC_DISCOVERY_RANGE-} in
-    LOCALHOST|SUBNET) ;;
+    LOCALHOST) ;;
+    SUBNET)
+        if [ "${FASTRTPS_DEFAULT_PROFILES_FILE-}" = /bridge/fastdds.xml ]; then
+            export FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds-subnet.xml
+        fi
+        ;;
     *) bridge_invalid ROS_AUTOMATIC_DISCOVERY_RANGE ;;
 esac
 [ "${GZ_IP-}" = 127.0.0.1 ] || bridge_invalid GZ_IP

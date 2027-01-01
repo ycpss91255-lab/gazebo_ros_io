@@ -25,6 +25,8 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
+The sidecar limits Fast DDS UDPv4 to loopback under `LOCALHOST`. An outside static peer cannot receive ROS topics or send ROS commands across network namespaces. This restriction does not cover Gazebo transport. `SUBNET` keeps all interfaces available. Only participants loading the selected profile get its restrictions. The entrypoint accepts a custom `FASTRTPS_DEFAULT_PROFILES_FILE` path only if the file matches the selected profile byte for byte. Processes that bypass the entrypoint must use the same profile themselves.
+
 Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher using the `mujoco_ros_io` defaults. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
 
 ```sh

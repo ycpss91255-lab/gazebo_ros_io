@@ -163,7 +163,11 @@ Generic template examples in `config/.gitkeep`, registry names in `script/ci/pri
 
 ## Sidecar transport profile
 
-`sidecar/fastdds.xml` copies the Isaac UDPv4 profile from
+`sidecar/fastdds-subnet.xml` copies the Isaac UDPv4 profile from
 `doc/evaluation/evidence/ros-io-split-claude/scripts/fastdds.xml` at [the original Gazebo revision](https://github.com/ycpss91255-lab/gazebo/tree/de9ff0dccd2a0503165ae23f823edd250e8b4093).
 The XML comment was removed. The original credits the
 [Isaac Sim 6.2 ROS installation guide](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/install_ros.html).
+
+`sidecar/fastdds.xml` derives from that copy by adding only the UDPv4
+`interfaceWhiteList` entry for `127.0.0.1`. The entrypoint pins both files
+by SHA-256 for their respective discovery ranges.

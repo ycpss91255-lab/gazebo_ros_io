@@ -194,6 +194,7 @@ class SidecarTest(unittest.TestCase):
             config.write(b"- topic_name: /other\n  ros_type_name: rosgraph_msgs/msg/Clock\n  gz_type_name: gz.msgs.Clock\n")
             config.flush()
             result = self.invoke(**dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET"),
+                                 FASTRTPS_DEFAULT_PROFILES_FILE=str(SIDE / "fastdds-subnet.xml"),
                                  GZ_BRIDGE_CONFIG=config.name)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET", result.stdout)
@@ -254,6 +255,13 @@ class SidecarTest(unittest.TestCase):
         self.assertTrue(network["internal"])
         self.assertEqual(network["labels"]["owner"], "gazebo_ros_io-2")
 
+    def test_profile_range(self):
+        for discovery, wrong in (("LOCALHOST", "fastdds-subnet.xml"), ("SUBNET", "fastdds.xml")):
+            result = self.invoke(**dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE=discovery),
+                                 FASTRTPS_DEFAULT_PROFILES_FILE=str(SIDE / wrong))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE", result.stderr)
+
     def test_profile_required(self):
         with tempfile.NamedTemporaryFile() as profile:
             xml = (SIDE / "fastdds.xml").read_bytes()
@@ -290,9 +298,14 @@ class SidecarTest(unittest.TestCase):
         self.assertIn("ros-jazzy-ros-gz-bridge", source)
         self.assertIn('ENTRYPOINT ["bash", "/bridge/start.sh"]', source)
         self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml", source)
-        profile = ET.parse(SIDE / "fastdds.xml")
-        self.assertEqual([t.text for t in profile.findall(".//{*}type")], ["UDPv4"])
-        self.assertEqual(profile.findtext(".//{*}useBuiltinTransports"), "false")
+        for name, addresses in (("fastdds.xml", ["127.0.0.1"]),
+                                ("fastdds-subnet.xml", [])):
+            profile = ET.parse(SIDE / name)
+            self.assertEqual([t.text for t in profile.findall(".//{*}type")], ["UDPv4"])
+            self.assertEqual(profile.findtext(".//{*}useBuiltinTransports"), "false")
+            allowed = profile.findall(".//{*}interfaceWhiteList/{*}address")
+            self.assertEqual([a.text for a in allowed], addresses)
+            self.assertIsNone(profile.find("./{*}log"))
 
     def test_contract(self):
         path = SIDE / "bridge.yaml"
