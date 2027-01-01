@@ -1,5 +1,6 @@
 import math
 import os
+import statistics
 import struct
 import sys
 import time
@@ -12,6 +13,33 @@ from rclpy.qos import qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, Image, Imu, JointState, LaserScan, PointCloud2
 from tf2_msgs.msg import TFMessage
+
+
+PHYSICS_STEP_NS = 1_000_000
+EXPECTED_PERIOD_NS = {
+    "/clock": PHYSICS_STEP_NS,
+    "/joint_states": PHYSICS_STEP_NS,
+    "/camera/image": 1e9 / 10,
+    "/camera/camera_info": 1e9 / 10,
+    "/depth": 1e9 / 10,
+    "/scan": 1e9 / 10,
+    "/points": 1e9 / 10,
+    "/imu": 1e9 / 30,
+}
+MIN_SAMPLES = 5
+
+
+def check_rate(topic, stamps):
+    assert len(stamps) >= MIN_SAMPLES, f"{topic}: got {len(stamps)} stamps, need {MIN_SAMPLES}"
+    deltas = [b - a for a, b in zip(stamps, stamps[1:])]
+    expected = EXPECTED_PERIOD_NS[topic]
+    core = topic in ("/clock", "/joint_states")
+    measure = min if core else statistics.median
+    tolerance = 0 if core else PHYSICS_STEP_NS
+    period = measure(deltas)
+    print(f"{topic}: {len(stamps)} stamps, {measure.__name__} simulation delta {period} ns, "
+          f"expected {expected:g} ± {tolerance} ns")
+    assert abs(period - expected) <= tolerance, f"{topic}: unexpected simulation period {period} ns"
 
 
 def publish_mujoco():
@@ -42,6 +70,7 @@ def main():
     negative = SingleThreadedExecutor(context=other)
     positive.add_node(control)
     negative.add_node(isolated)
+    stamps = {topic: [] for topic in EXPECTED_PERIOD_NS}
     seen = set()
     position = None
     clock = None
@@ -85,6 +114,9 @@ def main():
                                             msg.width // 2 * msg.point_step + offsets[axis])[0]
                          for axis in "xyz"]
                 assert 3.8 < math.dist(point, (0, 0, 0)) < 4.1, point
+        if topic in stamps:
+            stamp = msg.clock if topic == "/clock" else msg.header.stamp
+            stamps[topic].append(stamp.sec * 1_000_000_000 + stamp.nanosec)
         if topic not in seen:
             print("Received", topic, flush=True)
             seen.add(topic)
@@ -113,7 +145,7 @@ def main():
     next_publish = 0
     while time.monotonic() < deadline:
         positive.spin_once(timeout_sec=0.02)
-        negative.spin_once(timeout_sec=0.001)
+        negative.spin_once(timeout_sec=0.0)
         if len(peer_seen) != 2 or seen != topics.keys() or not publisher.get_subscription_count():
             continue
         if start is None:
@@ -124,9 +156,16 @@ def main():
             publisher.publish(command)
             next_publish = time.monotonic() + 0.05
         if time.monotonic() - start > 5 and position > baseline + 0.1 and clock > initial_clock:
+            if any(len(samples) < MIN_SAMPLES for samples in stamps.values()):
+                continue
+            for topic, samples in stamps.items():
+                check_rate(topic, samples)
             print(f"/cmd_vel moved robot from {baseline} to {position} m")
             print(f"/clock and /joint_states isolated between {domain} and {peer}")
             return
+    for topic, samples in stamps.items():
+        if len(samples) < MIN_SAMPLES:
+            check_rate(topic, samples)
     raise AssertionError(f"MuJoCo received {peer_seen}. Missing {topics.keys() - seen}, /cmd_vel readers "
                          f"{publisher.get_subscription_count()}, last x {position}")
 
