@@ -10,6 +10,10 @@ if (( $# )); then
 else
     docker build --label "$label" --load -t "$image" ../../sidecar
     trap 'docker image rm "$image"' EXIT
+    for mode in standalone plugin multi; do
+        docker run --rm --pull never --label "$label" --network none --ipc=none \
+            -v "$PWD:/test:ro" -v "$PWD/../../layer:/layer:ro" -w /layer "$image" bash /test/qos.sh "$mode"
+    done
     status=0
     output=$(docker run --rm --pull never --label "$label" --entrypoint timeout \
         -e GZ_IO_DIR=/io -e GZ_IO_SESSION=test -e GZ_IO_TIMEOUT=0.05 \

@@ -268,6 +268,7 @@ class SidecarTest(unittest.TestCase):
     def test_invalid_rules(self):
         valid = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
         for rules in ([], {}, [valid, {"topic_name": "/other"}],
+                      [dict(valid, publisher_queue=0)], [dict(valid, publisher_queue=True)],
                       [dict(valid, ros_type_name=" ")], [dict(valid, gz_type_name=None)],
                       [dict(valid, gz_type_name="gz.msgs.Image")],
                       [dict(valid, ros_type_name="unknown/msg/Unknown")]):
