@@ -8,7 +8,12 @@ fi
 profile=$FASTRTPS_DEFAULT_PROFILES_FILE
 [[ -f $profile && -r $profile ]] || bridge_invalid FASTRTPS_DEFAULT_PROFILES_FILE
 digest=$(sha256sum < "$profile") || bridge_invalid FASTRTPS_DEFAULT_PROFILES_FILE
-[[ ${digest%% *} == 9c3a3dafbc00d59785bfce74e117b0c60f3715237561ba6f2e7bceb64aaee525 ]] || bridge_invalid FASTRTPS_DEFAULT_PROFILES_FILE
+if [[ $ROS_AUTOMATIC_DISCOVERY_RANGE == LOCALHOST ]]; then
+    expected=92b65fc36d3615498f8c8a230871f66efc402fe3bb786535c6bcc591ad6acfda
+else
+    expected=9c3a3dafbc00d59785bfce74e117b0c60f3715237561ba6f2e7bceb64aaee525
+fi
+[[ ${digest%% *} == "$expected" ]] || bridge_invalid FASTRTPS_DEFAULT_PROFILES_FILE
 
 if (( $# )); then
     exec /ros_entrypoint.sh "$@"

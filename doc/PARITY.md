@@ -21,7 +21,7 @@ Sensor ROS topic names, `frame_id`, publish-rate control and the
 | Sensor publish rates | Scene-authored | Isaac defaults cameras and IMUs to playback ticks. For requested rates, `isaac_ros_io/src/isaac_ros_io/sensor_io.py` selects per-sensor or per-kind settings and `isaac_ros_io/src/isaac_ros_io/sensors.py` uses `frameSkipCount` for cameras or gates IMUs on playback ticks or physics steps. It warns when the source rate is too low or estimated error exceeds 5%. RTX LiDAR owns its rate. The [Gazebo scene](../test/integration/world.sdf) sets each sensor’s `update_rate`. |
 | ROS 2 example packages | In Gazebo | Isaac documents its examples in `isaac_ros_io/seed/example/README.md`. Gazebo keeps the clients with [their simulator CI](../SOURCE.md) so it can test them against pinned layer and sidecar images. |
 | ROS domain selection | Separate fallback domain | `isaac_ros_io/script/entrypoint.sh` shows the `ROS_DOMAIN_ID` export only as a commented example. The [sidecar](../sidecar/ready.py) uses Gazebo’s domain and [falls back to 215](../sidecar/defaults.sh) only when all four network settings are unset. This keeps standalone runs isolated from the [MuJoCo fixture](../test/integration/bridge.compose.yaml) on domain 73. |
-| ROS discovery range | Local by default | `isaac_ros_io/script/entrypoint.sh` sets no discovery range. [sidecar/defaults.sh](../sidecar/defaults.sh) defaults to `LOCALHOST` to prevent discovery across hosts unless the operator explicitly selects `SUBNET`. |
+| ROS discovery range | Local by default | `isaac_ros_io/script/entrypoint.sh` sets no discovery range. [sidecar/defaults.sh](../sidecar/defaults.sh) selects a loopback-only UDPv4 profile for `LOCALHOST` and the original unrestricted UDPv4 profile for `SUBNET`. |
 | Fast DDS transport and IPC | Current behavior | Under `LOCALHOST`, Jazzy adds shared memory even with the [UDPv4 profile](../sidecar/fastdds.xml). The [run instructions](../README.md) require `--ipc=none` on all ROS containers to disable that transport. Under `LOCALHOST`, [ROS setup](../sidecar/ipc.sh) exits if the shared memory directory exists. |
 | Mobile base commands | Current behavior | When the simulator declares a `cmd_vel` entry through its I/O interface, the [plugin](../layer/gz_ros_io.py) bridges ROS commands to Gazebo. A single base currently uses `/cmd_vel`. Gazebo keeps the [example publisher and drive test](../SOURCE.md). `isaac_ros_io/seed/example/README.md` describes an example publisher. The Isaac core graph in `isaac_ros_io/src/isaac_ros_io/core_graph.py` has no such subscriber. |
 | Transform publication | Current behavior | For `tf` entries the simulator declares through its I/O interface, the [plugin](../layer/gz_ros_io.py) currently routes `Pose_V` to `/tf` or, for sources ending in `_static`, to `/tf_static`. The [sidecar](../sidecar/start.sh) sets transient local durability for static transforms. Neither `isaac_ros_io/src/isaac_ros_io/core_graph.py` nor `isaac_ros_io/src/isaac_ros_io/sensors.py` defines a TF publisher. |
@@ -48,3 +48,21 @@ If every pair has a gap, the probe cannot distinguish subscriber loss from
 a slower publisher. For sensors, the median interval must be within one
 physics step of the expected period to allow for step rounding. The probe
 sets no threshold on wall-clock Hz.
+
+## Static peers across network namespaces
+
+At `3e34de5`, `isaac_ros_io/config/fastdds.xml` and `isaac_ros_io/seed/config/fastdds.xml`
+disable built-in transports and specify UDPv4 without an interface allowlist.
+The entrypoint leaves the discovery range unset. With `LOCALHOST` explicitly
+selected, two stock Jazzy rclpy participants using the first profile and
+`--ipc=none` reproduced the gap. A listener in another Docker network
+namespace pointing a static peer at the publisher received 50/50 samples.
+This measures the UDP profile only. Isaac Sim, Humble and the TCP profiles
+were not tested.
+
+This repository is stricter under `LOCALHOST`. In the [integration test](../test/integration/isolation.py),
+the outside listener received 50/50 local samples on each return path before
+the allowlist and 0/50 after it. The local listener received 50/50 throughout.
+Outside commands reaching the Gazebo velocity echo and the joint adapter output
+also fell from 50/50 to 0/50 each. With `SUBNET`, both directions delivered
+50/50 on each path. All measurements used separate network namespaces on one host.

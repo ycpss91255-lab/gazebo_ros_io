@@ -25,6 +25,8 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
+在 `LOCALHOST` 模式下，边车将 Fast DDS UDPv4 限制在回环接口。其他网络命名空间的参与者即使指定静态对等端，也无法接收 ROS 话题或传入 ROS 指令。这项限制不涵盖 Gazebo transport。`SUBNET` 仍可使用所有接口。限制仅适用于加载所选配置文件的参与者。若用 `FASTRTPS_DEFAULT_PROFILES_FILE` 指定其他路径，启动脚本只接受与所选配置文件逐字节相同的文件。绕过启动脚本的进程也必须自行加载相同配置文件。
+
 所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。测试会确认 UDP 实际收到数据、模型移动，以及与使用 `mujoco_ros_io` 默认设置的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
 
 ```sh
