@@ -7,7 +7,10 @@ Set manual bridge configuration only in the Jazzy sidecar. Run one plugin and on
 The bridge and joint integration runners require a local ROS-free OSRF Harmonic image in `GZ_IMAGE` with `gz-harmonic` installed and no `/opt/ros` directory. They start `gz-up headless` without pulling the simulator.
 The joint test runs `test/integration/joints.sdf` in Gazebo. The Jazzy sidecar reads `joints.json` via `GZ_JOINT_MAP` and `joints.yaml` via `GZ_BRIDGE_CONFIG`. Its Rust/r2r adapter routes named `/joint_command` targets by drive mode. The probe checks position, velocity limits and acceleration under applied effort through `/joint_states`.
 
-All three integration tests target the ROS-free `headless` image built from [Gazebo `v0.1.0-rc3`](https://github.com/ycpss91255-lab/gazebo/tree/e0e7152881a64d6c8793ce27722f40c33b7431f5).
+The local bridge, joint, layer and relay tests target the ROS-free `headless` image built from [Gazebo `v0.1.0-rc4`](https://github.com/ycpss91255-lab/gazebo/tree/9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298).
+The pinned image is `ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d`.
+[Gazebo #112](https://github.com/ycpss91255-lab/gazebo/pull/112) changes how containers launch. Updating the base image alone leaves a host-network simulator reachable by a Gazebo Transport relay.
+With `LOCALHOST`, use a Docker bridge without published ports and join the simulator’s network namespace for the sidecar and ROS clients with `--ipc=none`. With `SUBNET`, use host networking.
 The `headless` target runs as UID/GID 1000 by default with Python 3.12.3 and gz-sim 8.16.0.
 The thin layer inherits its entrypoint and user. Compose replaces the idle command with
 `bash /repo/script/run_scene.sh /layer.sdf` using a read-only mount of the matching archive.
@@ -29,7 +32,7 @@ The test checks both link transforms and the independent DiffDrive odometry whil
 
 The first column lists paths in the [inventory revision](https://github.com/ycpss91255-lab/gazebo/tree/3e5b0a738979151dd212567e685ce9316b70671c). Replacement paths refer to this repository.
 The tables record the migration plan at that revision, including prerequisites that have since been met.
-Gazebo rc3 keeps the ROS 2 clients and their CI. Its [drive test](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc3/script/ci/ros_drive.sh) uses the external plugin and sidecar.
+Gazebo rc4 retains the ROS 2 clients and their CI. Its [drive test](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc4/script/ci/ros_drive.sh) uses the external plugin and sidecar.
 
 ### Bridge and launch
 
@@ -49,8 +52,8 @@ Gazebo rc3 keeps the ROS 2 clients and their CI. Its [drive test](https://github
 ### ROS 2 examples
 
 [Gazebo #99](https://github.com/ycpss91255-lab/gazebo/issues/99) keeps the entire `example/ros2` tree and its CI in Gazebo.
-Gazebo rc3’s [CI script](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc3/script/ci/ros_io.sh) pins an earlier release.
-For the examples, use the following published `v0.1.0-rc2` images together. The layer is based on `gazebo-sim:v0.1.0-rc3`.
+Gazebo rc4’s [CI script](https://github.com/ycpss91255-lab/gazebo/blob/v0.1.0-rc4/script/ci/ros_io.sh) pins the same rc2 pair listed below.
+For the examples, use the following published `v0.1.0-rc2` images together. The layer is based on `gazebo-sim:v0.1.0-rc3`. The ROS compatibility test `cross_host.py` still uses that published pair. The relay regression requires a locally built rc4 layer and verifies its base layers before launch.
 
 - Layer (simulator plus plugin) — `ghcr.io/ycpss91255-lab/gazebo_ros_io:v0.1.0-rc2@sha256:8b0216da55c3bd8966ba2e3c76660303b4ec7928a30004a5c12c4c79564dffb2`
 - Sidecar — `ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4`
@@ -97,7 +100,7 @@ For the examples, use the following published `v0.1.0-rc2` images together. The 
 `test/integration/versions.py` requires exact versions per image and matching library majors.
 The former Jazzy simulator used different vendor packages and is outside this OSRF simulator contract.
 The [workflow](.github/workflows/main.yaml) pins the released simulator by tag and digest and checks out the matching Gazebo commit for the layer mount.
-The interop job pulls the simulator explicitly, checks both images’ installed libraries and runs the bridge, joint and layer tests with software rendering.
+The interop job pulls the simulator explicitly, checks both images’ installed libraries and runs the bridge, joint and layer tests with software rendering. The layer step also runs `gz_relay.py --local` with the injector in the host namespace. Run the two-host variant manually as described in [the README](README.md).
 Both `ci-rollup` and tag releases require interop to pass.
 
 ## Published images

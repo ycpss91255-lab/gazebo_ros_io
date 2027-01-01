@@ -17,7 +17,6 @@ x-identity: &identity
 services:
   sim:
     <<: *common
-    network_mode: none
     image: ${LAYER_IMAGE:?}
     environment:
       <<: [*identity, *run]

@@ -14,9 +14,11 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 ## Jazzy / Gazebo Harmonic
 
-Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
+Jazzy サイドカーは `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
 
 Gazebo がチェックアウトごとに確保したドメインを含む 4 項目をそのまま各コンテナに渡します。すべて未設定の場合のみ以下の既定値を使います。シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
+
+`LOCALHOST` ではシミュレーターに `sim` と名前を付け、ポートを公開せずに `--network bridge` で起動します。サイドカーと各 ROS クライアントには `--network container:sim --ipc=none` を指定します。ホスト上を含め、シミュレーターのネットワーク名前空間外の ROS プロセスからはトピックが見えなくなります。`GZ_IP=127.0.0.1` だけでは Gazebo Transport リレーからの注入を防げません。`SUBNET` の場合のみ両コンテナに `--network host` を指定し、全参加者の探索範囲を設定します。この場合はリレーから注入できます。
 
 ```sh
 ROS_DOMAIN_ID=215
@@ -31,12 +33,20 @@ GZ_IP=127.0.0.1
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network host --ipc=none gazebo_ros_io:bridge
+docker run --rm --network container:sim --ipc=none gazebo_ros_io:bridge
 ```
 
-2 台のホストで検証するには `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>` を実行します。ホストネットワークを使い、必要に応じて固定した rc2 イメージを取得します。`GZ_SOURCE` にローカルの rc3 ソースを指定しない場合、シミュレーター側で対応する Gazebo シーンドライバーを取得します。両側の ROS に `SUBNET` と同じ未使用ドメインを設定します。`LOCALHOST` の場合とドメインが異なる場合の分離も検証します。
+公開済みの rc2 イメージの組み合わせは引き続き rc3 のシミュレーターを使用します。`cross_host.py` はこの組み合わせで ROS の探索と移動を検証します。リレーテストでは下記のコミットを含む Gazebo の Git 作業ツリーを `GZ_SOURCE` に設定し、シミュレーター側で `SIM_IMAGE="$SIM" bash layer/build.sh` を実行します。生成したローカルイメージを `--layer` に指定します。テストはベースの各レイヤーを確認します。`--sidecar` と `--injector` でイメージを指定できます。
 
-すべての統合テストは Gazebo `v0.1.0-rc3` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。以下のローカルテストではシミュレーターを自動取得しません。
+```sh
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+GZ_REVISION=9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298
+git -C "$GAZEBO_SOURCE" rev-parse --verify "$GZ_REVISION^{commit}"
+python3 test/integration/cross_host.py "$SIM_SSH" "$CLIENT_SSH"
+GZ_SOURCE="$GAZEBO_SOURCE" python3 test/integration/gz_relay.py "$SIM_SSH" "$CLIENT_SSH" --layer localhost/gazebo-ros-io:layer
+```
+
+ローカルの統合テストは Gazebo `v0.1.0-rc4` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。以下のローカルテストではシミュレーターを自動取得しません。
 
 ブリッジとジョイントのテストでは、`GZ_IMAGE` にローカルタグも指定できます。どちらも `gz-up headless` を実行し、`gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 
@@ -63,7 +73,7 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## シーン用プラグイン
 
-ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc3` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
+ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc4` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
 
 プラグインはシーン内で検出したセンサーと関節コマンドから `bridge.yaml` と `joints.json` を自動生成します。テストでは `gz_ros_io:plugin` と本リポジトリのサイドカーを使います。Gazebo rc3 では内蔵ブリッジが削除され、従来のプラグイン指定は拒否されます。プローブは PosePublisher の `/robot/link.poses` と `/robot/link.poses_static` から届く `/tf` の `robot/arm` と `/tf_static` の `robot/base` を、DiffDrive のオドメトリとは別に確認します。
 
@@ -117,7 +127,7 @@ Isaac は USD から駆動モードを読み取り、`sensor_msgs/msg/JointState
 ```
 
 ```sh
-docker run --rm --network host --ipc=none \
+docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```

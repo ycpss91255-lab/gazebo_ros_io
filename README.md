@@ -14,9 +14,11 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 ## Jazzy / Gazebo Harmonic
 
-The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic over the host network. The bundled YAML matches the integration world. To replace it, mount a complete YAML file in the sidecar and set `GZ_BRIDGE_CONFIG` there to its container path.
+The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic. The bundled YAML matches the integration world. To replace it, mount a complete YAML file in the sidecar and set `GZ_BRIDGE_CONFIG` there to its container path.
 
 Pass all four settings from Gazebo unchanged to each participant, including the domain reserved for the checkout. The defaults below apply only when all four are unset. Choose a distinct domain (1–232) and partition per simulation. Only explicit `SUBNET` enables wider ROS discovery. Gazebo stays on loopback.
+
+Under `LOCALHOST`, start the simulator as `sim` with `--network bridge` and no published ports. Give the sidecar and every ROS client `--network container:sim --ipc=none`. ROS processes outside the simulator’s network namespace, including those on the host, no longer see the topics. `GZ_IP=127.0.0.1` alone cannot block a Gazebo Transport relay. Only for `SUBNET`, use `--network host` on both containers and set the discovery range on all participants. This exposes Gazebo to relay injection.
 
 ```sh
 ROS_DOMAIN_ID=215
@@ -31,12 +33,20 @@ Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network host --ipc=none gazebo_ros_io:bridge
+docker run --rm --network container:sim --ipc=none gazebo_ros_io:bridge
 ```
 
-To test across two hosts, run `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>`. The script uses host networking and downloads the pinned rc2 images as needed. It fetches the matching Gazebo scene driver on the simulator host unless you set `GZ_SOURCE` to a local rc3 checkout. Both ROS endpoints need `SUBNET` and the same unused domain. The test also checks isolation with `LOCALHOST` and with different domains.
+The published rc2 pair still uses an rc3 simulator. `cross_host.py` checks ROS discovery and motion with that pair. For the relay test, set `GZ_SOURCE` to a Gazebo Git checkout containing the commit below and build the layer on the simulator host with `SIM_IMAGE="$SIM" bash layer/build.sh`. Pass its local image name as `--layer`. The test checks the base layers and accepts `--sidecar` and `--injector` image overrides.
 
-All integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc3`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The local tests below never pull the simulator.
+```sh
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+GZ_REVISION=9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298
+git -C "$GAZEBO_SOURCE" rev-parse --verify "$GZ_REVISION^{commit}"
+python3 test/integration/cross_host.py "$SIM_SSH" "$CLIENT_SSH"
+GZ_SOURCE="$GAZEBO_SOURCE" python3 test/integration/gz_relay.py "$SIM_SSH" "$CLIENT_SSH" --layer localhost/gazebo-ros-io:layer
+```
+
+Local integration tests support only the ROS-free OSRF Harmonic `headless` image built from Gazebo `v0.1.0-rc4`. The Jazzy-vendor simulator is unsupported. From the repository root, use the local image digest in `SIM` as shown below. The local tests below never pull the simulator.
 
 The bridge and joint tests also accept a local tag in `GZ_IMAGE`. Both run `gz-up headless`, require `gz-harmonic` and reject images containing `/opt/ros`. Set `GZ_BRIDGE_CONFIG` and `GZ_JOINT_MAP` only in the Jazzy sidecar.
 
@@ -63,7 +73,7 @@ The same messages appear in your own stock Jazzy containers using Fast DDS under
 
 ## Scene driver plugin
 
-Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `v0.1.0-rc3`). Set `SIM` to the full local reference `name[:tag]@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
+Use a local ROS-free `headless` image and matching readable Gazebo source (tested at `v0.1.0-rc4`). Set `SIM` to the full local reference `name[:tag]@sha256:<64 hex digits>`. Pass it to `layer/build.sh` as `SIM_IMAGE`. The script rejects tag-only references, missing images and digest mismatches. The default builder uses a temporary localhost tag. With `BUILDX_BUILDER=gazebo_ws`, the script exports the local image as a temporary OCI layout and loads the result into Docker. The integration test takes the same digest via `GZ_IMAGE`, builds both images, mounts the source at `/repo` and checks sensor delivery, hinge motion and wall distance. It reports both containers’ library versions and each topic’s message count and wall-clock rate, then removes the containers, volume and derived images.
 
 The plugin generates `bridge.yaml` and `joints.json` from the sensors and joint commands discovered in the scene. The test selects `gz_ros_io:plugin` and this repository’s sidecar. Gazebo rc3 removed the bundled bridge and rejects the old plugin selection. The probe checks `robot/arm` on `/tf` and `robot/base` on `/tf_static` from the PosePublisher topics `/robot/link.poses` and `/robot/link.poses_static` separately from DiffDrive odometry.
 
@@ -117,7 +127,7 @@ The map carries no velocity limits. The node forwards velocity unchanged and can
 ```
 
 ```sh
-docker run --rm --network host --ipc=none \
+docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```

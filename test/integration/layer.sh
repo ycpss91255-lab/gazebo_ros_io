@@ -28,6 +28,9 @@ trap 'exit 130' INT TERM
 SIM_IMAGE="$GZ_IMAGE" bash ../../layer/build.sh "$LAYER_IMAGE"
 docker build --label owner=gazebo_ros_io-4 --load -t "$BRIDGE_IMAGE" ../../sidecar
 GZ_IMAGE="$LAYER_IMAGE" bash versions.sh "$BRIDGE_IMAGE"
+if [[ ${1:-} == --relay ]]; then
+    python3 -B gz_relay.py --local --layer "$LAYER_IMAGE" --sidecar "$BRIDGE_IMAGE" --injector "$GZ_IMAGE"
+fi
 "${compose[@]}" run --rm --no-deps --user 0 --entrypoint chown sim 1000:1000 /io
 "${compose[@]}" up -d --pull never --no-build sim bridge
 libraries() {
