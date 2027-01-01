@@ -15,7 +15,6 @@ RUN /ros_entrypoint.sh cargo build --release --locked --features ros
 
 FROM bridge
 COPY --from=builder /build/target/release/joint-command /usr/local/bin/
-COPY bridge.yaml fastdds.xml fastdds-subnet.xml defaults.sh ipc.sh start.sh ready.py validate.py /bridge/
+COPY bridge.yaml fastdds.xml fastdds-subnet.xml defaults.sh ipc.sh start.sh ready.py ros_log.py validate.py /bridge/
 RUN sed -i '1i. /bridge/defaults.sh\n. /bridge/ipc.sh' /opt/ros/jazzy/*setup.*sh
-ENV FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml
 ENTRYPOINT ["bash", "/bridge/start.sh"]

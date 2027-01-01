@@ -1,9 +1,16 @@
 use futures::{FutureExt, StreamExt};
-use joint_command::{parse, route};
+use joint_command::{parse, route, startup_error};
 use r2r::{sensor_msgs::msg::JointState, std_msgs::msg::Float64, QosProfile};
 use std::{env, fs, time::Duration};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{}", startup_error(&error));
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let map = parse(&fs::read_to_string(env::var("GZ_JOINT_MAP")?)?)?;
     let prefix = env::var("GZ_JOINT_PREFIX")?;
     let topic = |index| format!("{prefix}/j{index}");

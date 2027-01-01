@@ -1,6 +1,6 @@
 # gazebo_ros_io
 
-[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md) · [Isaac との違い（英語）](PARITY.md)
+[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [简体中文](../doc/README.zh-CN.md) · [MuJoCo との違い（英語）](PARITY.md)
 
 ## ビルド済みイメージ
 
@@ -16,32 +16,32 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 Jazzy サイドカーは `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
 
-Gazebo がチェックアウトごとに確保したドメインを含む 4 項目をそのまま各コンテナに渡します。すべて未設定の場合のみ以下の既定値を使います。シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
+以下の探索動作は、このソースからビルドしたサイドカーイメージに適用されます。プラグインモードも同様です。公開済みの rc2 と rc3 は従来の動作を維持します。空文字列は未設定として扱います。ドメイン（0–232）と探索範囲には個別に既定値が適用されます。`GZ_PARTITION` と `GZ_IP` は両方とも未設定の場合に限り Gazebo の既定値を使います。指定する場合は両方を設定し、シミュレーターとクライアントで設定を揃えてください。
 
 `LOCALHOST` ではシミュレーターに `sim` と名前を付け、ポートを公開せずに `--network bridge` で起動します。サイドカーと各 ROS クライアントには `--network container:sim --ipc=none` を指定します。既定の設定（静的ピアの指定なし）では、ホスト上のプロセスを含め、シミュレーターのネットワーク名前空間外の ROS プロセスはトピックを検出できなくなります。`GZ_IP=127.0.0.1` だけでは Gazebo Transport リレーからの注入を防げません。`SUBNET` の場合のみ両コンテナに `--network host` を指定し、全参加者の探索範囲を設定します。この場合はリレーから注入できます。
 
 ```sh
-ROS_DOMAIN_ID=215
+ROS_DOMAIN_ID=0
 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-このソースからビルドしたサイドカーだけが `LOCALHOST` で Fast DDS の UDPv4 をループバックに限定します。別のネットワーク名前空間から静的ピアを指定しても、ROS トピックの受信や ROS コマンドの送信はできません。この制限は Gazebo transport を対象としません。`SUBNET` では全インターフェースを利用できます。制限が有効なのは選択されたプロファイルを読み込む参加者だけです。`FASTRTPS_DEFAULT_PROFILES_FILE` に別のパスを指定する場合、エントリーポイントは内容が選択されたプロファイルとバイト単位で一致する場合のみ受け付けます。エントリーポイントを経由しないプロセスにも同じプロファイルを設定してください。
+`LOCALHOST` では `/bridge/fastdds.xml` で UDPv4 をループバックに限定します。`SUBNET` では `/bridge/fastdds-subnet.xml` を使い、ROS 標準の `ROS_STATIC_PEERS` を利用できます。ほかの探索範囲や `LOCALHOST` での静的ピアの指定は起動エラーになります。`FASTRTPS_DEFAULT_PROFILES_FILE` に別のパスを指定する場合は、読み取り可能な通常ファイルが必要です。サイドカーは分離が利用者の責任になることを警告し、有効な範囲、ドメイン、パスを標準エラー出力に記録します。全クライアントで同じプロファイルを使ってください。`ROS_DISCOVERY_SERVER`、`ROS_LOCALHOST_ONLY`、`GZ_RELAY` は未設定にしてください。`rmw_fastrtps_cpp` のみサポートします。
 
 公開済みの rc2 サイドカーには、後から導入されたループバックの許可リストがありません。そのため、同じ Docker ブリッジ上または Docker ホスト上の ROS クライアントは静的ピアを指定するとトピックを受信できる可能性がありますが、rc2 では未検証です。
 
-各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。テストでは UDP の実受信、移動、`mujoco_ros_io` の既定値で動くパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
+各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。テストでは UDP の実受信、移動、別のドメインを明示的に指定したパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
 
 ### ローカルの ROS ツール
 
-ドメイン 215 が空いていることを確認し、リポジトリのルートから同じ Bash セッションで実行します。rc4 シミュレーターでテスト用ワールドを開き、このソースからビルドしたサイドカーで単独のブリッジを起動します。クライアントは同じ設定と UDPv4 プロファイルで `/clock` を 1 件表示します。
+ドメイン 0 が空いていることを確認し、リポジトリのルートから同じ Bash セッションで実行します。rc4 シミュレーターでテスト用ワールドを開き、このソースからビルドしたサイドカーで単独のブリッジを起動します。クライアントは同じ設定と UDPv4 プロファイルで `/clock` を 1 件表示します。
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
 SIDE=localhost/gazebo-ros-io:sidecar
 docker build -t "$SIDE" sidecar
-settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+settings=(-e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
         -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)

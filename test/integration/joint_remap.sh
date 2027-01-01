@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 prefix=gzws-gazebo_ros_io-38-$(cut -c1-12 /proc/sys/kernel/random/uuid)
 run=(docker run --init --pull never --label ws=gazebo_ws --label owner=gazebo_ros_io-38
-     -v "$PWD:/fixture:ro" -e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+     -v "$PWD:/fixture:ro" -e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
      -e GZ_IP=127.0.0.1)
 containers=()
 cleanup() {

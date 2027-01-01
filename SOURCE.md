@@ -172,5 +172,6 @@ The XML comment was removed. The original credits the
 [Isaac Sim 6.2 ROS installation guide](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/install_ros.html).
 
 `sidecar/fastdds.xml` derives from that copy by adding only the UDPv4
-`interfaceWhiteList` entry for `127.0.0.1`. The entrypoint pins both files
-by SHA-256 for their respective discovery ranges.
+`interfaceWhiteList` entry for `127.0.0.1`. The sidecar selects this file for
+`LOCALHOST` and the original copy for `SUBNET`. A readable regular file at
+another path overrides the selected profile and triggers a warning.

@@ -18,7 +18,7 @@ else
     output=$(docker run --rm --pull never --label "$label" --entrypoint timeout \
         -e GZ_IO_DIR=/io -e GZ_IO_SESSION=test -e GZ_IO_TIMEOUT=0.05 \
         "$image" 5 bash /bridge/start.sh 2>&1) || status=$?
-    if [[ $status != 1 || $output != *"No complete matching GZ_IO run"* ]]; then
+    if [[ $status != 1 || $output != "ros_io error: No complete matching GZ_IO run"* ]]; then
         echo "Expected sidecar readiness timeout, got status $status and output $output" >&2
         exit 1
     fi

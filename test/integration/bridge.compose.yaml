@@ -21,6 +21,8 @@ services:
     volumes:
       - ./world.sdf:/fixtures/world.sdf:ro
   bridge:
+    environment:
+      ROS_DOMAIN_ID: ${TEST_DOMAIN:?}
     ipc: none
     network_mode: service:sim
     <<: *common
@@ -31,7 +33,7 @@ services:
     network_mode: service:sim
     image: ${BRIDGE_IMAGE:?}
     environment:
-      ROS_DOMAIN_ID: &mujoco_domain "73"
+      ROS_DOMAIN_ID: &mujoco_domain "82"
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
       GZ_PARTITION: mujoco_fixture
       GZ_IP: 127.0.0.1
@@ -40,6 +42,7 @@ services:
       - ./probe.py:/probe.py:ro
   probe:
     environment:
+      ROS_DOMAIN_ID: ${TEST_DOMAIN:?}
       MUJOCO_DOMAIN: *mujoco_domain
     ipc: none
     network_mode: service:sim
