@@ -31,9 +31,43 @@ GZ_IP=127.0.0.1
 
 各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。テストでは UDP の実受信、移動、`mujoco_ros_io` の既定値で動くパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
 
-```sh
-docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network container:sim --ipc=none gazebo_ros_io:bridge
+### ローカルの ROS ツール
+
+ドメイン 215 が空いていることを確認し、リポジトリのルートから同じ Bash セッションで実行します。rc4 シミュレーターでテスト用ワールドを開き、rc2 サイドカーで単独のブリッジを起動します。クライアントは同じ設定と UDPv4 プロファイルで `/clock` を 1 件表示します。
+
+```bash
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
+client=(--network container:sim --ipc=none "${settings[@]}"
+        -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)
+docker run -d --rm --init --name sim --network bridge "${settings[@]}" \
+  -v "$PWD/test/integration/world.sdf:/fixtures/world.sdf:ro" \
+  -e GZ_WORLD=/fixtures/world.sdf -e GZ_RUN=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e GZ_SIM_EXTRA_ARGS=--headless-rendering "$SIM" gz-up headless
+docker run -d --rm --init --name sim-bridge "${client[@]}" "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /clock rosgraph_msgs/msg/Clock --once --qos-reliability best_effort
+```
+
+`rviz2` には Jazzy デスクトップイメージを使い、リポジトリ内の同じ UDPv4 プロファイルをマウントします。ローカルの X11 ディスプレイと `xauth` が必要です。GUI とディスプレイ設定は未検証です。
+
+```bash
+cookie=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
+docker run --rm "${client[@]}" -e DISPLAY -e XAUTHORITY=/tmp/xauth \
+  -v "$cookie:/tmp/xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -e QT_X11_NO_MITSHM=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -v "$PWD/sidecar/fastdds.xml:/bridge/fastdds.xml:ro" \
+  osrf/ros:jazzy-desktop rviz2
+rm -f "$cookie"
+```
+
+クライアントを閉じてから両方のコンテナを停止します。
+
+```bash
+docker stop sim-bridge sim
 ```
 
 公開済みの rc2 イメージの組み合わせは引き続き rc3 のシミュレーターを使用します。`cross_host.py` はこの組み合わせで ROS の探索と移動を検証します。リレーテストでは下記のコミットを含む Gazebo の Git 作業ツリーを `GZ_SOURCE` に設定し、シミュレーター側で `SIM_IMAGE="$SIM" bash layer/build.sh` を実行します。生成したローカルイメージを `--layer` に指定します。テストはベースの各レイヤーを確認します。`--sidecar` と `--injector` でイメージを指定できます。
@@ -127,6 +161,7 @@ Isaac は USD から駆動モードを読み取り、`sensor_msgs/msg/JointState
 ```
 
 ```sh
+docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge

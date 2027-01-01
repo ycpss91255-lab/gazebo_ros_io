@@ -93,6 +93,14 @@ docker exec -d {bridge} bash -ec '. /opt/ros/jazzy/setup.bash
 exec ros2 topic echo /clock rosgraph_msgs/msg/Clock --field clock.sec --qos-reliability best_effort >/tmp/ros' &&
 docker exec {bridge} timeout 90 bash -ec 'until test -s /tmp/ros && grep -Eq "^[0-9]{{1,6}}$" /tmp/ros; do sleep 1; done' &&
 docker exec {name} timeout 30 bash -ec 'until grep -q "sim {{" /tmp/clock; do sleep 1; done'""")
+        if args.local:
+            probe = Path(__file__).with_name("ros_client.py").read_bytes()
+            clients = [("host", "visible")] if discovery == "SUBNET" else [
+                ("host", "isolated"), ("bridge", "isolated"), (shared, "visible")]
+            for index, (net, expected) in enumerate(clients):
+                print(f"{discovery} ROS client network={net} expected={expected}", flush=True)
+                sim.run(f"{run} --name {name}-client-{index} -i {identity} --network {net} "
+                        f"--ipc=none {quote(args.sidecar)} python3 - {expected}", probe)
         outside = (f'import os\nos.environ.update(GZ_IP="{client.address()}", '
                    f'GZ_RELAY="{sim.address()}")\n' + PUBLISH)
         client.run(f"{run} --name {name}-outside -i --network host --log-driver none "

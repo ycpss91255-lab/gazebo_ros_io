@@ -31,9 +31,43 @@ GZ_IP=127.0.0.1
 
 所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。测试会确认 UDP 实际收到数据、模型移动，以及与使用 `mujoco_ros_io` 默认设置的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
 
-```sh
-docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network container:sim --ipc=none gazebo_ros_io:bridge
+### 本机 ROS 工具
+
+确认域 215 空闲后，在仓库根目录的同一个 Bash 会话中运行以下命令。rc4 仿真器加载测试世界，rc2 边车运行独立网桥。客户端使用相同的设置和 UDPv4 配置文件，输出一条 `/clock` 消息。
+
+```bash
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
+client=(--network container:sim --ipc=none "${settings[@]}"
+        -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)
+docker run -d --rm --init --name sim --network bridge "${settings[@]}" \
+  -v "$PWD/test/integration/world.sdf:/fixtures/world.sdf:ro" \
+  -e GZ_WORLD=/fixtures/world.sdf -e GZ_RUN=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e GZ_SIM_EXTRA_ARGS=--headless-rendering "$SIM" gz-up headless
+docker run -d --rm --init --name sim-bridge "${client[@]}" "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /clock rosgraph_msgs/msg/Clock --once --qos-reliability best_effort
+```
+
+运行 `rviz2` 时，使用 Jazzy 桌面镜像并挂载仓库中相同的 UDPv4 配置文件。此示例需要本机 X11 显示器和 `xauth`。图形界面和显示设置未经验证。
+
+```bash
+cookie=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
+docker run --rm "${client[@]}" -e DISPLAY -e XAUTHORITY=/tmp/xauth \
+  -v "$cookie:/tmp/xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -e QT_X11_NO_MITSHM=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -v "$PWD/sidecar/fastdds.xml:/bridge/fastdds.xml:ro" \
+  osrf/ros:jazzy-desktop rviz2
+rm -f "$cookie"
+```
+
+关闭客户端后停止两个容器。
+
+```bash
+docker stop sim-bridge sim
 ```
 
 已发布的 rc2 镜像组合仍使用 rc3 仿真器。`cross_host.py` 使用这组镜像测试 ROS 发现及移动。测试中继时，将 `GZ_SOURCE` 设为含以下提交的 Gazebo Git 工作目录，在仿真端执行 `SIM_IMAGE="$SIM" bash layer/build.sh`，再用 `--layer` 指定构建出的本地镜像。测试会检查基础镜像层，可用 `--sidecar` 和 `--injector` 指定镜像。
@@ -127,6 +161,7 @@ Isaac 从 USD 读取驱动模式，将 `sensor_msgs/msg/JointState` 的所有数
 ```
 
 ```sh
+docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge

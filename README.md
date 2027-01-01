@@ -31,9 +31,43 @@ The sidecar limits Fast DDS UDPv4 to loopback under `LOCALHOST`. An outside stat
 
 Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher using the `mujoco_ros_io` defaults. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
 
-```sh
-docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network container:sim --ipc=none gazebo_ros_io:bridge
+### Local ROS tools
+
+From the repository root, run these commands in one Bash session with domain 215 free. This starts the rc4 simulator with the test world and the rc2 standalone bridge. The client uses the same settings and UDPv4 profile to print one `/clock` sample.
+
+```bash
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
+client=(--network container:sim --ipc=none "${settings[@]}"
+        -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)
+docker run -d --rm --init --name sim --network bridge "${settings[@]}" \
+  -v "$PWD/test/integration/world.sdf:/fixtures/world.sdf:ro" \
+  -e GZ_WORLD=/fixtures/world.sdf -e GZ_RUN=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e GZ_SIM_EXTRA_ARGS=--headless-rendering "$SIM" gz-up headless
+docker run -d --rm --init --name sim-bridge "${client[@]}" "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /clock rosgraph_msgs/msg/Clock --once --qos-reliability best_effort
+```
+
+For `rviz2`, use the Jazzy desktop image with the same UDPv4 profile from this checkout. This example requires a local X11 display and `xauth`. The GUI and display setup were not verified.
+
+```bash
+cookie=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
+docker run --rm "${client[@]}" -e DISPLAY -e XAUTHORITY=/tmp/xauth \
+  -v "$cookie:/tmp/xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -e QT_X11_NO_MITSHM=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -v "$PWD/sidecar/fastdds.xml:/bridge/fastdds.xml:ro" \
+  osrf/ros:jazzy-desktop rviz2
+rm -f "$cookie"
+```
+
+Stop both containers after closing the clients.
+
+```bash
+docker stop sim-bridge sim
 ```
 
 The published rc2 pair still uses an rc3 simulator. `cross_host.py` checks ROS discovery and motion with that pair. For the relay test, set `GZ_SOURCE` to a Gazebo Git checkout containing the commit below and build the layer on the simulator host with `SIM_IMAGE="$SIM" bash layer/build.sh`. Pass its local image name as `--layer`. The test checks the base layers and accepts `--sidecar` and `--injector` image overrides.
@@ -127,6 +161,7 @@ The map carries no velocity limits. The node forwards velocity unchanged and can
 ```
 
 ```sh
+docker build -t gazebo_ros_io:bridge sidecar
 docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
