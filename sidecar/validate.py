@@ -1,5 +1,8 @@
 import json
+import os
 import re
+import reprlib
+import shlex
 import sys
 
 import yaml
@@ -11,6 +14,134 @@ supported = {
     for package, mappings in MAPPINGS.items()
     for ros, gz in mappings
 }
+
+
+CORE = ("/clock", "/joint_states", "/joint_command", "/cmd_vel", "/tf", "/tf_static")
+LIDAR = {"LaserScan": "scan", "PointCloud2": "points"}
+NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+TOPIC = re.compile(rf"/?{NAME}(?:/{NAME})*")
+ERROR_ESCAPES = {code: f"\\x{code:02x}" for code in (*range(32), *range(0x7f, 0xa0))}
+ERROR_ESCAPES.update(str.maketrans({
+    "\\": r"\\", "\n": r"\n", "\t": r"\t", "\r": r"\r",
+    "\u2028": r"\u2028", "\u2029": r"\u2029",
+}))
+
+
+def ros_error(message):
+    print(f"ros_io error: {message.translate(ERROR_ESCAPES)}", file=sys.stderr)
+    sys.exit(os.EX_USAGE)
+
+
+@reprlib.recursive_repr()
+def format_frame(value):
+    if isinstance(value, str):
+        return f"'{value}'"
+    if isinstance(value, bytes):
+        return f"b'{value.decode('latin-1')}'"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(format_frame, value)) + "]"
+    if isinstance(value, tuple):
+        return "(" + ", ".join(map(format_frame, value)) + ")"
+    if isinstance(value, set):
+        return "{" + ", ".join(map(format_frame, value)) + "}" if value else "set()"
+    if isinstance(value, dict):
+        entries = (f"{format_frame(k)}: {format_frame(v)}" for k, v in value.items())
+        return "{" + ", ".join(entries) + "}"
+    return str(value)
+
+
+def configure(rules, value):
+    try:
+        args = shlex.split(value)
+    except ValueError as error:
+        ros_error(f"invalid GZ_ROS_ARGS: {error}")
+    if args and (args[0] != "--ros-args" or len(args) % 2 != 1):
+        ros_error("GZ_ROS_ARGS expects --ros-args followed by -r or -p assignments")
+    namespace = None
+    overrides = {}
+    remaps = []
+    node = None
+    for option, assignment in zip(args[1::2], args[2::2]):
+        key, _, target = assignment.partition(":=")
+        absolute = target.startswith("/") and TOPIC.fullmatch(target)
+        if option == "-r" and key == "__ns" and (absolute or target == "/"):
+            if namespace is None:
+                namespace = target.rstrip("/")
+        elif option == "-r" and key in ("__node", "__name") and re.fullmatch(NAME, target):
+            if node is None:
+                node = assignment
+        elif (option == "-r" and key not in ("__ns", "__node", "__name")
+              and TOPIC.fullmatch(key) and TOPIC.fullmatch(target)):
+            remaps.append((key, target))
+        elif option == "-p" and key.startswith("topics.") and absolute:
+            overrides[key.removeprefix("topics.")] = target
+        else:
+            ros_error(f"invalid GZ_ROS_ARGS assignment {option} {assignment}")
+
+    def expand(topic):
+        return topic if topic.startswith("/") else f"{namespace or ''}/{topic}"
+
+    forwarded = [] if namespace is None else ["-r", "__ns:=" + (namespace or "/")]
+    if node:
+        forwarded.extend(["-r", node])
+    targets = {}
+    for key, target in remaps:
+        source = expand(key)
+        if source not in targets:
+            targets[source] = expand(target)
+            forwarded.extend(["-r", f"{key}:={target}"])
+
+    def resolve(topic):
+        name = expand(topic)
+        return targets.get(name, name)
+
+    occupied = {}
+
+    def register(topic, source):
+        resolved = resolve(topic)
+        if resolved in occupied:
+            ros_error(f"topic collision at {resolved} between {occupied[resolved]} and {source}")
+        occupied[resolved] = source
+
+    for source in CORE:
+        register(source, source)
+
+    bridge_topics = set(CORE)
+    frames = {}
+    used = set()
+    for rule in rules:
+        topic = rule.get("ros_topic_name") or rule.get("topic_name") or rule.get("gz_topic_name")
+        frame = rule.get("frame_id")
+        if frame is not None:
+            if not isinstance(frame, str) or not re.fullmatch(NAME, frame):
+                ros_error(f"invalid sensor frame {format_frame(frame)}")
+            kinds = frames.setdefault(frame, set())
+            kind = rule["ros_type_name"].split("/")[-1]
+            if kind in kinds or (kinds and kinds | {kind} not in (
+                    {"Image", "CameraInfo"}, {"LaserScan", "PointCloud2"})):
+                ros_error(f"duplicate sensor frame {frame}")
+            kinds.add(kind)
+            key = frame
+            if kind in LIDAR:
+                if frame in overrides:
+                    ros_error(f"use topics.{frame}.scan or topics.{frame}.points for LiDAR {frame}")
+                key = f"{frame}.{LIDAR[kind]}"
+            if key in overrides:
+                used.add(key)
+                topic = overrides[key]
+                if kind == "CameraInfo":
+                    topic = topic.rsplit("/", 1)[0] + "/camera_info"
+                rule["ros_topic_name"] = topic
+            register(topic, f"{key} ({kind})")
+        elif expand(topic) not in bridge_topics:
+            bridge_topics.add(expand(topic))
+            register(topic, topic)
+    unknown = overrides.keys() - used
+    if unknown:
+        names = ", ".join(f"'{key}'" for key in sorted(unknown))
+        ros_error(f"unknown sensor overrides [{names}]")
+    forwarded.extend(["-p", f"qos_overrides.{resolve('/tf_static')}.publisher.durability:=transient_local"])
+    return resolve("/joint_command"), forwarded
 
 
 def nonempty(value):
@@ -31,6 +162,8 @@ if len(sys.argv) == 3:
         sys.exit(f"Invalid joint command JSON: {error}")
     if not isinstance(extra, list):
         sys.exit("Expected a list of joint command bridge rules")
+    command_names = {rule["ros_topic_name"].strip("/") for rule in extra}
+    command_names.add("joint_command")
     topics = {rule["gz_topic_name"].strip("/") for rule in extra}
     for rule in rules:
         if not isinstance(rule, dict):
@@ -39,7 +172,7 @@ if len(sys.argv) == 3:
         gz = rule.get("gz_topic_name") or rule.get("topic_name") or ros
         if not nonempty(ros) or not isinstance(gz, str) or not gz:
             sys.exit("Invalid bridge topic")
-        if ros.strip("/").split("/")[0] == "joint_command" or gz.strip("/") in topics:
+        if ros.strip("/") in command_names or gz.strip("/") in topics:
             sys.exit(f"Conflicting joint command bridge rule: {rule}")
     rules.extend(extra)
 
@@ -59,6 +192,12 @@ for index, rule in enumerate(rules, 1):
     if pair not in supported:
         sys.exit(f"Unsupported type pair in rule {index}: {pair}")
 
-if len(sys.argv) == 3:
+joint_topic, forwarded = configure(rules, os.getenv("GZ_ROS_ARGS", ""))
+if "GZ_BRIDGE_ARGS_FILE" in os.environ:
+    with open(os.environ["GZ_BRIDGE_ARGS_FILE"], "w") as output:
+        print(joint_topic, file=output)
+        output.writelines(arg + "\n" for arg in forwarded)
+
+if len(sys.argv) == 3 or os.getenv("GZ_ROS_ARGS"):
     bridge = json.dumps(rules, ensure_ascii=False, indent=2)
     print(re.sub(r"[\x7f-\x9f\u2028\u2029\ufffe\uffff]", lambda m: f"\\u{ord(m[0]):04x}", bridge))

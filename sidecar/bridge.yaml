@@ -10,36 +10,55 @@
   gz_type_name: gz.msgs.Model
   direction: GZ_TO_ROS
   publisher_queue: 1
-- ros_topic_name: /camera/image
-  gz_topic_name: /camera/image
+- ros_topic_name: color/image_raw
+  gz_topic_name: /color/image_raw
   ros_type_name: sensor_msgs/msg/Image
   gz_type_name: gz.msgs.Image
   direction: GZ_TO_ROS
-- ros_topic_name: /camera/camera_info
-  gz_topic_name: /camera/camera_info
+  frame_id: color
+  publisher_queue: 10
+- ros_topic_name: color/camera_info
+  gz_topic_name: /color/camera_info
   ros_type_name: sensor_msgs/msg/CameraInfo
   gz_type_name: gz.msgs.CameraInfo
   direction: GZ_TO_ROS
-- ros_topic_name: /depth
+  frame_id: color
+  publisher_queue: 10
+- ros_topic_name: depth/image_raw
   gz_topic_name: /depth
   ros_type_name: sensor_msgs/msg/Image
   gz_type_name: gz.msgs.Image
   direction: GZ_TO_ROS
-- ros_topic_name: /scan
+  frame_id: depth
+  publisher_queue: 10
+- ros_topic_name: depth/camera_info
+  gz_topic_name: /camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  frame_id: depth
+  publisher_queue: 10
+- ros_topic_name: lidar/scan
   gz_topic_name: /scan
   ros_type_name: sensor_msgs/msg/LaserScan
   gz_type_name: gz.msgs.LaserScan
   direction: GZ_TO_ROS
-- ros_topic_name: /points
+  frame_id: lidar
+  publisher_queue: 10
+- ros_topic_name: lidar/points
   gz_topic_name: /scan/points
   ros_type_name: sensor_msgs/msg/PointCloud2
   gz_type_name: gz.msgs.PointCloudPacked
   direction: GZ_TO_ROS
-- ros_topic_name: /imu
+  frame_id: lidar
+  publisher_queue: 10
+- ros_topic_name: imu/data
   gz_topic_name: /imu
   ros_type_name: sensor_msgs/msg/Imu
   gz_type_name: gz.msgs.IMU
   direction: GZ_TO_ROS
+  frame_id: imu
+  publisher_queue: 10
 - ros_topic_name: /tf
   gz_topic_name: /model/robot/pose
   ros_type_name: tf2_msgs/msg/TFMessage

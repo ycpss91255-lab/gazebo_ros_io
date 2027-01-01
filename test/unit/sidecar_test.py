@@ -147,10 +147,206 @@ class SidecarTest(unittest.TestCase):
                  "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml"), **env},
         )
 
+    def test_namespace_and_remap(self):
+        for arg in ("__ns:=/robot", "imu/data:=gyro"):
+            with self.subTest(arg=arg):
+                result = self.invoke(GZ_ROS_ARGS=f'--ros-args -r "{arg}"')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("-r " + arg, result.stdout.splitlines()[0])
+
+    def test_first_namespace_and_first_resolved_remap(self):
+        result = self.invoke(GZ_ROS_ARGS="--ros-args -r imu/data:=first -r __ns:=/bot "
+                             "-r __ns:=/ignored -r /bot/imu/data:=second")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launch = result.stdout.splitlines()[0]
+        self.assertIn("-r __ns:=/bot -r imu/data:=first", launch)
+        self.assertNotIn("ignored", launch)
+        self.assertNotIn("second", launch)
+
+    def test_parameter_before_remap(self):
+        result = self.invoke(GZ_ROS_ARGS="--ros-args -p topics.color:=/old -p 'topics.color:=/cam/raw' "
+                             "-r /cam/raw:=/feed", TMPDIR=self.modules)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = result.stdout.split("config_file:=")[1].split()[0]
+        topics = [r["ros_topic_name"] for r in yaml.safe_load(Path(config).read_text())]
+        self.assertIn("/cam/raw", topics)
+        self.assertIn("/cam/camera_info", topics)
+        self.assertIn("-r /cam/raw:=/feed", result.stdout.splitlines()[0])
+
+    def test_bridge_remaps(self):
+        for args in ("-r __node:=x", "-r __name:=x", "-r /cmd_vel:=/robot1/cmd_vel",
+                     "-r /joint_command:=/robot1/joint_command",
+                     "-r /clock:=/sim/clock -r /joint_states:=/r1/joint_states "
+                     "-r /tf:=/r1/tf -r /tf_static:=/r1/tf_static"):
+            with self.subTest(args=args):
+                result = self.invoke(GZ_ROS_ARGS="--ros-args " + args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                launch = result.stdout.splitlines()[0]
+                self.assertIn(args, launch)
+                if "/tf_static" in args:
+                    self.assertIn("qos_overrides./r1/tf_static.publisher.durability:=transient_local", launch)
+
+    def assert_ros_error(self, args, message, **env):
+        result = self.invoke(GZ_ROS_ARGS=args, TMPDIR=self.modules, **env)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, f"ros_io error: {message}\n")
+
+    def test_ros_args_quoting(self):
+        self.assert_ros_error("--ros-args -r '", "invalid GZ_ROS_ARGS: No closing quotation")
+
+    def test_ros_args_escape_parser_error(self):
+        (Path(self.modules) / "sitecustomize.py").write_text(
+            "import shlex\n"
+            "def split(value):\n"
+            "    raise ValueError('bad\\nquote\\\\end')\n"
+            "shlex.split = split\n")
+        self.assert_ros_error("--ros-args -r '", r"invalid GZ_ROS_ARGS: bad\nquote\\end")
+
+    def test_ros_args_escape_assignment(self):
+        self.assert_ros_error(
+            "--ros-args '-x\n\\n' 'bad\t\r\x01\x0b\x1f\x7f\x80\x85\x9f\u2028\u2029\u00a0測試'",
+            r"invalid GZ_ROS_ARGS assignment -x\n\\n bad\t\r\x01\x0b\x1f\x7f\x80\x85\x9f\u2028\u2029"
+            "\u00a0測試")
+
+    def test_ros_args_escape_override_names(self):
+        self.assert_ros_error("--ros-args -p \"topics.a'b\n\\n:=/x\" -p topics.z:=/y",
+                              r"unknown sensor overrides ['a'b\n\\n', 'z']")
+
+    def test_ros_args_escape_frame(self):
+        config = Path(self.modules) / "config.yaml"
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        config.write_text(yaml.safe_dump([dict(rule, frame_id="a'b\n\\n\u00a0")]))
+        self.assert_ros_error("", "invalid sensor frame 'a'b\\n\\\\n\u00a0'", GZ_BRIDGE_CONFIG=str(config))
+
+    def test_ros_args_escape_frame_containers(self):
+        config = Path(self.modules) / "config.yaml"
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        for frame, expected in (
+            (["a\nb", r"a\nb"], r"['a\nb', 'a\\nb']"),
+            ({"k": r"a\b"}, r"{'k': 'a\\b'}"),
+            ({"a\tb": ["a\u00a0b"]}, "{'a\\tb': ['a\u00a0b']}"),
+        ):
+            with self.subTest(frame=frame):
+                config.write_text(yaml.safe_dump([dict(rule, frame_id=frame)]))
+                self.assert_ros_error("", f"invalid sensor frame {expected}", GZ_BRIDGE_CONFIG=str(config))
+
+    def test_ros_args_escape_tagged_frames(self):
+        config = Path(self.modules) / "config.yaml"
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        for frame, expected in (
+            (r'!!set {"a\nb": null}', r"{'a\nb'}"),
+            (r'!!pairs [{k: "a\nb"}]', r"[('k', 'a\nb')]"),
+            (r'!!omap [{"a\nb": "a\\nb"}]', r"[('a\nb', 'a\\nb')]"),
+            ("!!binary YQpiXG4=", r"b'a\nb\\n'"),
+        ):
+            with self.subTest(frame=frame):
+                config.write_text(yaml.safe_dump([rule]) + f"  frame_id: {frame}\n")
+                self.assert_ros_error("", f"invalid sensor frame {expected}", GZ_BRIDGE_CONFIG=str(config))
+
+    def test_ros_args_escape_collision(self):
+        config = Path(self.modules) / "config.yaml"
+        rules = yaml.safe_load((SIDE / "bridge.yaml").read_text())
+        imu = next(rule for rule in rules if rule.get("frame_id") == "imu")
+        topic = "/bad\n\\n"
+        config.write_text(yaml.safe_dump([dict(rules[0], ros_topic_name=topic), dict(imu, ros_topic_name=topic)]))
+        self.assert_ros_error("--ros-args", r"topic collision at /bad\n\\n between /bad\n\\n and imu (Imu)",
+                              GZ_BRIDGE_CONFIG=str(config))
+
+    def test_ros_args_syntax(self):
+        self.assert_ros_error("--ros-args -r", "GZ_ROS_ARGS expects --ros-args followed by -r or -p assignments")
+
+    def test_ros_args_assignment(self):
+        for assignment in ("-r __ns:=bad", "-p topics.color:=relative"):
+            with self.subTest(assignment=assignment):
+                self.assert_ros_error(f"--ros-args {assignment} -r invalid",
+                                      f"invalid GZ_ROS_ARGS assignment {assignment}")
+
+    def test_ros_args_collision(self):
+        for args, collision in [
+            ("-r imu/data:=/tf", "/tf between /tf and imu (Imu)"),
+            ("-p topics.depth:=/color/image_raw", "/color/image_raw between color (Image) and depth (Image)"),
+            ("-p topics.color:=/depth/other", "/depth/camera_info between color (CameraInfo) and depth (CameraInfo)"),
+            ("-r /cmd_vel:=/clock", "/clock between /clock and /cmd_vel"),
+            ("-r /tf_static:=/joint_command", "/joint_command between /joint_command and /tf_static"),
+            ("-r /clock:=/new -p topics.imu:=/new", "/new between /clock and imu (Imu)"),
+            ("-p topics.lidar.scan:=/x -p topics.lidar.points:=/x",
+             "/x between lidar.scan (LaserScan) and lidar.points (PointCloud2)"),
+        ]:
+            with self.subTest(args=args):
+                self.assert_ros_error("--ros-args " + args, "topic collision at " + collision)
+
+    def test_ros_args_lidar(self):
+        self.assert_ros_error("--ros-args -p topics.lidar:=/x",
+                              "use topics.lidar.scan or topics.lidar.points for LiDAR lidar")
+
+    def test_ros_args_unknown_overrides(self):
+        self.assert_ros_error("--ros-args -p topics.nosuch:=/x -p topics.imu.scan:=/x -p topics.color.points:=/x",
+                              "unknown sensor overrides ['color.points', 'imu.scan', 'nosuch']")
+
+    def test_ros_args_invalid_frame(self):
+        config = Path(self.modules) / "config.yaml"
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
+        config.write_text(yaml.safe_dump([dict(rule, frame_id="bad-name")]))
+        self.assert_ros_error("", "invalid sensor frame 'bad-name'", GZ_BRIDGE_CONFIG=str(config))
+
+    def test_ros_args_duplicate_frame(self):
+        config = Path(self.modules) / "config.yaml"
+        rules = yaml.safe_load((SIDE / "bridge.yaml").read_text())
+        imu = next(rule for rule in rules if rule.get("frame_id") == "imu")
+        config.write_text(yaml.safe_dump([imu, imu]))
+        self.assert_ros_error("", "duplicate sensor frame imu", GZ_BRIDGE_CONFIG=str(config))
+
+    def test_sensor_parameters(self):
+        for args, expected in [
+            ("-p topics.lidar.scan:=/s -p topics.lidar.points:=/p", ["/s", "/p"]),
+            ("-p topics.lidar.points:=/cloud", ["lidar/scan", "/cloud"]),
+            ("-p topics.color:=/cam/raw", ["/cam/raw", "/cam/camera_info"]),
+            ("-p topics.color:=/a/raw -p topics.color:=/b/raw", ["/b/raw", "/b/camera_info"]),
+            ("-r /clock:=/new -r imu/data:=/clock", ["imu/data"]),
+        ]:
+            with self.subTest(args=args):
+                result = self.invoke(GZ_ROS_ARGS="--ros-args " + args, TMPDIR=self.modules)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = result.stdout.split("config_file:=")[1].split()[0]
+                topics = [r["ros_topic_name"] for r in yaml.safe_load(Path(config).read_text())]
+                for topic in expected:
+                    self.assertIn(topic, topics)
+
+    def test_joint_subtopics_are_public_names(self):
+        for arg in ("-r /joint_command/j0:=/q", "-r imu/data:=/joint_command/j0",
+                    "-p topics.imu:=/joint_command/j0"):
+            with self.subTest(arg=arg):
+                result = self.invoke(GZ_ROS_ARGS="--ros-args " + arg)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_custom_fan_in_and_remap_collision(self):
+        config = Path(self.modules) / "config.yaml"
+        rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[1]
+        rules = [dict(rule, ros_topic_name="/odom", gz_topic_name=source)
+                 for source in ("/front", "/rear")]
+        config.write_text(yaml.safe_dump(rules))
+        result = self.invoke(GZ_BRIDGE_CONFIG=str(config))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rules.append(dict(rule, ros_topic_name="/pose", gz_topic_name="/other"))
+        config.write_text(yaml.safe_dump(rules))
+        result = self.invoke(GZ_BRIDGE_CONFIG=str(config), GZ_ROS_ARGS="--ros-args -r /pose:=/odom")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("/pose", result.stderr)
+        self.assertIn("/odom", result.stderr)
+
+    def test_bad_sensor_args(self):
+        for args in ("-r __node:=/bad", "-r __name:=1bad", "-r __ns:=bad", "-r invalid", "-r '", "-p topics.imu:=relative",
+                     "-p topics.missing:=/foo", "-p topics.imu:=/bad//path", "-p topics.imu:=/tf_static",
+                     "-r imu/data:=/clock", "-r __ns:=/bot -r imu/data:=/bot/lidar/points",
+                     "-p topics.color:=/depth/other"):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.invoke(GZ_ROS_ARGS="--ros-args " + args).returncode, 0)
+
     def test_failed_child_reports_exit(self):
         harness = """
         /ros_entrypoint.sh() {
-            if [[ $1 == joint-command && $# == 1 ]]; then return 42; fi
+            if [[ $1 == python3 ]]; then echo /joint_command > "$GZ_BRIDGE_ARGS_FILE"; fi
+            if [[ $1 == joint-command && $2 == --ros-args ]]; then return 42; fi
             if [[ $1 == ros2 ]]; then sleep 0.5; fi
             return 0
         }
@@ -169,13 +365,13 @@ class SidecarTest(unittest.TestCase):
         rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
         commands = Path(self.modules) / "commands.json"
         config = Path(self.modules) / "config.yaml"
-        for topic, override in [("motor", dict(ros_topic_name="/joint_command/j0")),
+        for topic, override in [("motor", dict(ros_topic_name="/_gz_joint_test/j0")),
                                 ("motor", dict(gz_topic_name="/motor")),
                                 ("/motor", dict(gz_topic_name="motor")),
                                 ("/motor", dict(gz_topic_name="/motor/")),
                                 ("/motor/", dict(gz_topic_name="/motor"))]:
             with self.subTest(topic=topic, override=override):
-                command = dict(rule, ros_topic_name="/joint_command/j0", gz_topic_name=topic)
+                command = dict(rule, ros_topic_name="/_gz_joint_test/j0", gz_topic_name=topic)
                 commands.write_text(json.dumps([command], ensure_ascii=False), encoding="utf-8")
                 config.write_text(yaml.safe_dump([dict(rule, **override)]))
                 result = subprocess.run(
@@ -183,6 +379,24 @@ class SidecarTest(unittest.TestCase):
                     env=dict(os.environ, PYTHONPATH=self.modules), capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Conflicting joint command bridge rule", result.stderr)
+
+    def test_relative_core_topics(self):
+        config = Path(self.modules) / "config.yaml"
+        for rule in (
+            dict(ros_topic_name="cmd_vel", gz_topic_name="/cmd_vel",
+                 ros_type_name="geometry_msgs/msg/Twist", gz_type_name="gz.msgs.Twist"),
+            dict(topic_name="clock", ros_type_name="rosgraph_msgs/msg/Clock", gz_type_name="gz.msgs.Clock"),
+        ):
+            with self.subTest(rule=rule):
+                config.write_text(yaml.safe_dump([rule]))
+                result = self.invoke(GZ_BRIDGE_CONFIG=str(config))
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+                topic = rule.get("ros_topic_name") or rule["topic_name"]
+                result = self.invoke(GZ_BRIDGE_CONFIG=str(config),
+                                     GZ_ROS_ARGS=f"--ros-args -r __ns:=/bot -r {topic}:=/tf")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, f"ros_io error: topic collision at /tf between /tf and {topic}\n")
 
     def test_defaults_and_override(self):
         result = self.invoke()
@@ -312,8 +526,8 @@ class SidecarTest(unittest.TestCase):
         self.assertTrue(path.exists())
         rules = yaml.safe_load(path.read_text())
         self.assertCountEqual([r["ros_topic_name"] for r in rules], [
-            "/clock", "/joint_states", "/camera/image", "/camera/camera_info",
-            "/depth", "/scan", "/points", "/imu", "/tf", "/cmd_vel"])
+            "/clock", "/joint_states", "color/image_raw", "color/camera_info",
+            "depth/image_raw", "depth/camera_info", "lidar/scan", "lidar/points", "imu/data", "/tf", "/cmd_vel"])
         for rule in rules:
             self.assertEqual(rule["direction"], "ROS_TO_GZ" if rule["ros_topic_name"] == "/cmd_vel"
                              else "GZ_TO_ROS")

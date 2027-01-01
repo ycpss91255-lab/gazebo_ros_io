@@ -21,17 +21,35 @@ fi
 
 config=${GZ_BRIDGE_CONFIG-/bridge/bridge.yaml}
 [[ -f $config && -r $config && -s $config ]] || bridge_invalid GZ_BRIDGE_CONFIG
-tf_qos=(-p qos_overrides./tf_static.publisher.durability:=transient_local)
+work=$(mktemp -d)
+commands=()
 if [[ -v GZ_JOINT_MAP ]]; then
     [[ -f $GZ_JOINT_MAP && -r $GZ_JOINT_MAP ]] || bridge_invalid GZ_JOINT_MAP
-    work=$(mktemp -d)
     cp -- "$GZ_JOINT_MAP" "$work/map.json"
     export GZ_JOINT_MAP="$work/map.json"
+    read -r instance < /proc/sys/kernel/random/uuid
+    export GZ_JOINT_PREFIX="/_gz_joint_${instance//-/}"
     /ros_entrypoint.sh joint-command --bridge > "$work/commands.json"
-    /ros_entrypoint.sh python3 /bridge/validate.py "$config" "$work/commands.json" > "$work/merged.yaml"
-    /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$work/merged.yaml" "${tf_qos[@]}" &
+    commands=("$work/commands.json")
+fi
+export GZ_BRIDGE_ARGS_FILE="$work/args"
+/ros_entrypoint.sh python3 "$(dirname "$0")/validate.py" "$config" "${commands[@]}" > "$work/merged.yaml" || {
+    [[ $? == 64 ]] && exit 1
+    bridge_invalid GZ_BRIDGE_CONFIG
+}
+{
+    read -r joint_topic
+    mapfile -t bridge_args
+} < "$work/args"
+if [[ -v GZ_JOINT_MAP || -n ${GZ_ROS_ARGS:-} ]]; then
+    config=$work/merged.yaml
+fi
+launch=(/ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args
+        -p "config_file:=$config" "${bridge_args[@]}")
+if [[ -v GZ_JOINT_MAP ]]; then
+    "${launch[@]}" &
     bridge=$!
-    /ros_entrypoint.sh joint-command &
+    /ros_entrypoint.sh joint-command --ros-args -r "/joint_command:=$joint_topic" &
     node=$!
     trap 'kill "$bridge" "$node" 2>/dev/null || true' EXIT
     trap 'exit 143' TERM INT
@@ -39,5 +57,4 @@ if [[ -v GZ_JOINT_MAP ]]; then
     echo "Unexpected joint node or bridge exit" >&2
     exit 1
 fi
-/ros_entrypoint.sh python3 "$(dirname "$0")/validate.py" "$config" || bridge_invalid GZ_BRIDGE_CONFIG
-exec /ros_entrypoint.sh ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=$config" "${tf_qos[@]}"
+exec "${launch[@]}"

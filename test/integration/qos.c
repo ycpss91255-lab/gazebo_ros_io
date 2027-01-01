@@ -6,6 +6,10 @@ static void report(const char *kind, const char *topic, const rmw_qos_profile_t 
 {
     if (qos->history == RMW_QOS_POLICY_HISTORY_KEEP_LAST)
         fprintf(stderr, "%s %s keep_last %zu\n", kind, topic, qos->depth);
+    if (qos->history == RMW_QOS_POLICY_HISTORY_KEEP_LAST &&
+        qos->reliability == RMW_QOS_POLICY_RELIABILITY_RELIABLE &&
+        qos->durability == RMW_QOS_POLICY_DURABILITY_VOLATILE)
+        fprintf(stderr, "%s %s reliable keep_last %zu volatile\n", kind, topic, qos->depth);
 }
 
 rmw_ret_t rmw_publisher_get_actual_qos(const rmw_publisher_t *pub, rmw_qos_profile_t *qos)

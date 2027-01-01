@@ -2,21 +2,32 @@ from collections import Counter
 import json
 import logging
 import re
+import subprocess
 
 
 TOPICS = {
     "clock": ("Clock", "/clock", "rosgraph_msgs/msg/Clock"),
     "joint_state": ("Model", "/joint_states", "sensor_msgs/msg/JointState"),
-    "rgb": ("Image", "/camera/image", "sensor_msgs/msg/Image"),
-    "depth": ("Image", "/depth", "sensor_msgs/msg/Image"),
-    "camera_info": ("CameraInfo", "/camera/camera_info", "sensor_msgs/msg/CameraInfo"),
-    "imu": ("IMU", "/imu", "sensor_msgs/msg/Imu"),
-    "lidar_2d": ("LaserScan", "/scan", "sensor_msgs/msg/LaserScan"),
-    "lidar_3d": ("LaserScan", "/points", "sensor_msgs/msg/PointCloud2"),
+    "rgb": ("Image", "image_raw", "sensor_msgs/msg/Image"),
+    "depth": ("Image", "image_raw", "sensor_msgs/msg/Image"),
+    "camera_info": ("CameraInfo", "camera_info", "sensor_msgs/msg/CameraInfo"),
+    "imu": ("IMU", "data", "sensor_msgs/msg/Imu"),
+    "lidar_2d": ("LaserScan", "scan", "sensor_msgs/msg/LaserScan"),
+    "lidar_3d": ("LaserScan", "points", "sensor_msgs/msg/PointCloud2"),
     "tf": ("Pose_V", "/tf", "tf2_msgs/msg/TFMessage"),
     "cmd_vel": ("Twist", "/cmd_vel", "geometry_msgs/msg/Twist"),
 }
 IDENTITY = ("ROS_DOMAIN_ID", "ROS_AUTOMATIC_DISCOVERY_RANGE", "GZ_IP", "GZ_PARTITION")
+
+
+def set_lidar_rate(topic, env):
+    service = topic.rstrip("/") + "/set_rate"
+    result = subprocess.run(
+        ["gz", "service", "-s", service, "--reqtype", "gz.msgs.Double", "--reptype", "gz.msgs.Empty",
+         "--timeout", "10000", "--req", "data: 10"],
+        env=env, capture_output=True, text=True, timeout=15, check=True)
+    if result.stdout.strip() or result.stderr.strip():
+        raise RuntimeError(f"{service}: {result.stdout} {result.stderr}")
 
 
 def plugin(world, model_name, config):
@@ -27,6 +38,8 @@ def plugin(world, model_name, config):
     counts = Counter(s.kind for s in sensors)
     cameras = [s for s in sensors if s.kind in ("rgb", "depth")]
     camera_names = {s.name for s in cameras}
+    frames = {}
+    default_lidars = []
     skipped = Counter()
     cameras = iter(cameras)
     rules, joints = [], []
@@ -66,19 +79,28 @@ def plugin(world, model_name, config):
         message, ros, ros_type = TOPICS[s.kind]
         if s.kind == "lidar_3d":
             message = "PointCloudPacked"
-        family = s.kind
-        if s.kind == "camera_info":
-            camera = next(cameras, None)
-            if camera is None or camera.name != s.name:
-                raise ValueError(f"Unmatched camera_info {s.name!r}")
-            family = camera.kind
-            if family == "depth":
-                ros = "/depth/camera_info"
-        if s.kind == "tf":
+        sensor = not ros.startswith("/")
+        if sensor:
+            if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", s.name) or s.name == "joint_command":
+                raise ValueError(f"Invalid sensor name {s.name!r}")
+            if s.kind == "camera_info":
+                camera = next(cameras, None)
+                if camera is None or camera.name != s.name:
+                    raise ValueError(f"Unmatched camera_info {s.name!r}")
+            elif s.name in frames:
+                previous = frames[s.name]
+                if ({previous.kind, s.kind} != {"lidar_2d", "lidar_3d"} or previous.topic != s.topic):
+                    raise ValueError(f"Duplicate frame_id {s.name}")
+            else:
+                frames[s.name] = s
+            if s.kind == "lidar_2d" and getattr(s, "rate", None) == 0:
+                default_lidars.append(topic)
+            ros = f"{s.name}/{ros}"
+        elif s.kind == "tf":
             if topic.endswith("_static"):
                 ros = "/tf_static"
-        elif counts[family] > 1:
-            if not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", s.name) or s.name == "joint_command":
+        elif counts[s.kind] > 1:
+            if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", s.name) or s.name == "joint_command":
                 raise ValueError(f"Invalid ROS namespace {s.name!r}")
             ros = "/" + s.name + ros
         if s.kind != "tf" and ros in ros_names:
@@ -87,12 +109,16 @@ def plugin(world, model_name, config):
         rule = dict(ros_topic_name=ros, gz_topic_name=topic, ros_type_name=ros_type,
                     gz_type_name="gz.msgs." + message,
                     direction="ROS_TO_GZ" if s.kind == "cmd_vel" else "GZ_TO_ROS")
+        if sensor:
+            rule.update(frame_id=s.name, publisher_queue=10)
         if s.kind in ("clock", "joint_state"):
             rule["publisher_queue"] = 1
         rules.append(rule)
     if not rules:
         raise ValueError("Empty bridge")
     env = config["env"]
+    for topic in default_lidars:
+        set_lidar_rate(topic, env)
     manifest = dict(run_id=config["directory"].name, session=env.get("GZ_IO_SESSION"),
                     identity={key: env[key] for key in IDENTITY if key in env})
     write = config["write_io_file"]

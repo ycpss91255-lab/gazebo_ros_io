@@ -41,7 +41,13 @@ check_depths() {
     for topic in "${topics[@]}"; do
         grep -Fxq "publisher $topic keep_last 1" /tmp/log || return 1
     done
-    [[ $1 == standalone ]] || grep -Fxq 'subscription /joint_command keep_last 10' /tmp/log
+    if [[ $1 == standalone ]]; then
+        for topic in /{color,depth}/{image_raw,camera_info} /lidar/{scan,points} /imu/data; do
+            grep -Fxq "publisher $topic reliable keep_last 10 volatile" /tmp/log || return 1
+        done
+        return 0
+    fi
+    grep -Fxq 'subscription /joint_command keep_last 10' /tmp/log
 }
 for _ in {1..150}; do
     kill -0 "$pid"

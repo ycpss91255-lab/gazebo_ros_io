@@ -35,11 +35,12 @@ Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test
 
 ### Local ROS tools
 
-From the repository root, run these commands in one Bash session with domain 215 free. This starts the rc4 simulator with the test world and the rc2 standalone bridge. The client uses the same settings and UDPv4 profile to print one `/clock` sample.
+From the repository root, run these commands in one Bash session with domain 215 free. This starts the rc4 simulator with the test world and a standalone bridge built from this checkout. The client uses the same settings and UDPv4 profile to print one `/clock` sample.
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
-SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+SIDE=localhost/gazebo-ros-io:sidecar
+docker build -t "$SIDE" sidecar
 settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
@@ -126,7 +127,23 @@ GZ_IMAGE="$SIM" GZ_SOURCE="$GAZEBO_SOURCE" bash test/integration/layer.sh
 
 For a mount instead, bind `$PWD/layer:/opt/gz-io:ro` and set `GZ_IO_PLUGIN_PATH=/opt/gz-io` and `GZ_IO_PLUGIN=gz_ros_io:plugin` in the simulator. Run the scene driver. Set the four network variables above in the sim. Share a dedicated `GZ_IO_DIR` writable by the sim and read-only for the sidecar under the same numeric UID. Give both a fresh matching `GZ_IO_SESSION` UUID for every launch. The sidecar waits up to `GZ_IO_TIMEOUT` seconds (default 60), checks the run ID twice and uses the sim identity and generated files in place of manual overrides. An empty joint list starts only the bridge.
 
-Single endpoints use the table below. Repeated kinds add the sensor name as a prefix, for example `/front/camera/image`. RGB and depth cameras are counted separately. Calibration uses `/camera/camera_info` and `/depth/camera_info` with the same prefix as the corresponding image. Each GPU lidar supplies a scan and a point cloud from its Gazebo topic plus `/points`. The plugin logs a warning and skips each unknown sensor kind. Duplicate topics, Actuators and shared joint command topics stop attachment.
+These names apply to the layer and sidecar built from this checkout and the standalone bridge built above. Published rc2 and rc3 images retain the old names. Sensor topics resolve to `/<namespace>/<sensor>/<suffix>` with an empty namespace by default. The SDF sensor name is also `header.frame_id`. Use unique names matching `[A-Za-z_][A-Za-z0-9_]*`. Invalid names, duplicate frames or topics and core topic collisions stop startup.
+
+For RGB-D in v0.1.0, use one `camera` (rgb8) and one `depth_camera` (32FC1) in SDF. Discovery skips `rgbd_camera`. v0.2 plans to split it into `<name>_color` and `<name>_depth`. Each camera publishes `image_raw` and `camera_info`. A `gpu_lidar` publishes both `scan` and `points` at its SDF `update_rate` (default 10 Hz in simulation time with the plugin). An IMU publishes `data`.
+
+Pass `GZ_ROS_ARGS` to the sidecar as one quoted string. The sidecar uses `shlex.split`. The first `__ns` scopes relative names. The last `-p` for each key sets an absolute topic. Use `topics.<sensor>` for cameras and IMUs. A camera’s `camera_info` moves beside its image. For LiDAR, use `topics.<lidar>.scan` and `topics.<lidar>.points` independently. A bare LiDAR key or a sub-key on any other sensor fails startup.
+
+The first matching `-r` applies to each topic after parameter overrides. Use `-r __node:=x` or `-r __name:=x` to name the bridge. The six absolute core topics `/clock`, `/joint_states`, `/joint_command`, `/cmd_vel`, `/tf`, and `/tf_static` ignore `__ns` and accept explicit remaps. The joint adapter follows `/joint_command`, and static TF retains transient local durability. Startup reports both sources if final names collide, counting all six even when absent from the scene.
+
+Before cleanup in the local example, run this to receive `/cam/camera_info`. The image goes to `/cam/raw` and the IMU to `/bot/gyro`.
+
+```bash
+docker stop sim-bridge
+docker run -d --rm --init --name sim-bridge "${client[@]}" \
+  -e GZ_ROS_ARGS='--ros-args -r __node:=x -r __ns:=/bot -r /clock:=/sim/clock -p topics.color:=/cam/raw -r imu/data:=gyro -p topics.lidar.scan:=/s -p topics.lidar.points:=/p' "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /cam/camera_info sensor_msgs/msg/CameraInfo --once
+```
 
 The plugin test checks both images before startup and verifies the pins again in the running containers. CI pulls the release pinned in `.github/workflows/main.yaml`, compares the simulator and Jazzy sidecar libraries, then runs the bridge, joint and layer tests with software rendering. Run `GZ_IMAGE="$SIM" bash test/integration/versions.sh` to check a local ROS-free image. The gz-transport and gz-msgs pins are `13.7.1 / 10.4.0` for the sim and `13.7.1 / 10.4.0` for the sidecar. Each version must match its pin and both sides must share each library’s major version.
 
@@ -138,13 +155,15 @@ All dynamic `Pose_V` sources share `/tf`. The plugin treats TF topics ending in 
 | --- | --- | --- |
 | Publish | `/clock` | Simulation time |
 | Publish | `/joint_states` | Joint feedback |
-| Publish | `/camera/image`, `/camera/camera_info` | Image and calibration |
-| Publish | `/depth`, `/scan`, `/points`, `/imu` | Data from sensors present in the scene |
+| Publish | `/color/image_raw`, `/color/camera_info` | Image and calibration |
+| Publish | `/depth/image_raw`, `/depth/camera_info`, `/lidar/scan`, `/lidar/points`, `/imu/data` | Data from sensors present in the scene |
 | Publish | TF (`/tf`, `/tf_static`) | Frame transforms available in the scene |
 | Subscribe | `/cmd_vel` | Velocity commands for a mobile base |
 | Subscribe | `/joint_command` | Named joint targets by drive mode (position, velocity or effort). Skip passive joints. |
 
 ## /joint_command
+
+Each sidecar’s internal topic names (`/_gz_joint_*`) are unstable. Do not subscribe to these topics directly.
 
 Set `GZ_JOINT_MAP` to a mounted JSON file to start the Rust/r2r subscriber and merge `std_msgs/msg/Float64` → `gz.msgs.Double` rules into a temporary copy of the default or `GZ_BRIDGE_CONFIG` file. Leave it unset for bridge-only operation. Use a nonempty array of `joint_command` sensor fields with unique names and unique Gazebo topics. Topics must be nonempty, at most 65,535 UTF-8 bytes, and different from `/`. Spaces, `~`, `//`, `@` and `:=` are forbidden. Reserve the ROS namespace `/joint_command` for this adapter. Install matching controllers in the world. ApplyJointForce requires `/model/<model>/joint/<joint>/cmd_force`.
 

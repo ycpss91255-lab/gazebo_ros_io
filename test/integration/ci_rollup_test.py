@@ -141,6 +141,12 @@ case "$1 $2" in
     "tag "*|"build "*|"image rm") ;;
     "run "*)
         case "$*" in
+            *"GZ_ROS_ARGS=--ros-args -r imu/data:=/tf $BRIDGE_IMAGE")
+                echo "ros_io error: topic collision at /tf between /tf and imu (Imu)" >&2; exit 1 ;;
+            *"GZ_ROS_ARGS=--ros-args -p topics.depth:=/color/image_raw $BRIDGE_IMAGE")
+                echo "ros_io error: topic collision at /color/image_raw between color (Image) and depth (Image)" >&2; exit 1 ;;
+            *"GZ_ROS_ARGS=--ros-args -r /cmd_vel:=/clock $BRIDGE_IMAGE")
+                echo "ros_io error: topic collision at /clock between /clock and /cmd_vel" >&2; exit 1 ;;
             *"$LAYER_IMAGE"*) printf 'libgz-transport13.so.13.7.1\nlibgz-msgs10.so.10.4.0\n' ;;
             *"$BRIDGE_IMAGE"*) printf 'libgz-transport13.so.13.7.1\nlibgz-msgs10.so.10.4.0\n' ;;
         esac ;;
@@ -188,6 +194,7 @@ esac
 
             result = run()
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count("ros_io error: topic collision at "), 3)
             self.assertIn("--no-recreate", result.stdout)
             self.assertNotIn("d3d12.compose.yaml", result.stderr)
             hardware = run(renderer="d3d12", driver="D3D12")
