@@ -18,7 +18,7 @@ The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic. The bundled YAML
 
 Pass all four settings from Gazebo unchanged to each participant, including the domain reserved for the checkout. The defaults below apply only when all four are unset. Choose a distinct domain (1–232) and partition per simulation. Only explicit `SUBNET` enables wider ROS discovery. Gazebo stays on loopback.
 
-Under `LOCALHOST`, start the simulator as `sim` with `--network bridge` and no published ports. Give the sidecar and every ROS client `--network container:sim --ipc=none`. ROS processes outside the simulator’s network namespace, including those on the host, no longer see the topics. `GZ_IP=127.0.0.1` alone cannot block a Gazebo Transport relay. Only for `SUBNET`, use `--network host` on both containers and set the discovery range on all participants. This exposes Gazebo to relay injection.
+Under `LOCALHOST`, start the simulator as `sim` with `--network bridge` and no published ports. Give the sidecar and every ROS client `--network container:sim --ipc=none`. `GZ_IP=127.0.0.1` alone cannot block a Gazebo Transport relay. Only for `SUBNET`, use `--network host` on both containers and set the discovery range on all participants. This exposes Gazebo to relay injection.
 
 ```sh
 ROS_DOMAIN_ID=215
@@ -27,7 +27,9 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-The sidecar limits Fast DDS UDPv4 to loopback under `LOCALHOST`. An outside static peer cannot receive ROS topics or send ROS commands across network namespaces. This restriction does not cover Gazebo transport. `SUBNET` keeps all interfaces available. Only participants loading the selected profile get its restrictions. The entrypoint accepts a custom `FASTRTPS_DEFAULT_PROFILES_FILE` path only if the file matches the selected profile byte for byte. Processes that bypass the entrypoint must use the same profile themselves.
+Only a sidecar built from this source limits Fast DDS UDPv4 to loopback under `LOCALHOST`. An outside static peer cannot receive ROS topics or send ROS commands across network namespaces. This restriction does not cover Gazebo transport. `SUBNET` keeps all interfaces available. Only participants loading the selected profile get its restrictions. The entrypoint accepts a custom `FASTRTPS_DEFAULT_PROFILES_FILE` path only if the file matches the selected profile byte for byte. Processes that bypass the entrypoint must use the same profile themselves.
+
+The published rc2 sidecar predates the loopback allowlist. ROS clients on the same Docker bridge may therefore receive its topics with a static peer, but this has not been tested with rc2.
 
 Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher using the `mujoco_ros_io` defaults. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
 
