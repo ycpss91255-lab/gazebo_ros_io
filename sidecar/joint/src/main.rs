@@ -26,7 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let publishers = (0..map.len())
         .map(|i| node.create_publisher::<Float64>(&topic(i), QosProfile::default()))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut input = node.subscribe::<JointState>("/joint_command", QosProfile::default())?;
+    let mut input =
+        node.subscribe::<JointState>("/joint_command", QosProfile::default().keep_last(10))?;
     loop {
         node.spin_once(Duration::from_millis(10));
         while let Some(Some(msg)) = input.next().now_or_never() {

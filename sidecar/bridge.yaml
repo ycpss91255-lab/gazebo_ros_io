@@ -3,11 +3,13 @@
   ros_type_name: rosgraph_msgs/msg/Clock
   gz_type_name: gz.msgs.Clock
   direction: GZ_TO_ROS
+  publisher_queue: 1
 - ros_topic_name: /joint_states
   gz_topic_name: /joint_states
   ros_type_name: sensor_msgs/msg/JointState
   gz_type_name: gz.msgs.Model
   direction: GZ_TO_ROS
+  publisher_queue: 1
 - ros_topic_name: /camera/image
   gz_topic_name: /camera/image
   ros_type_name: sensor_msgs/msg/Image

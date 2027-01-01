@@ -84,9 +84,12 @@ def plugin(world, model_name, config):
         if s.kind != "tf" and ros in ros_names:
             raise ValueError(f"Duplicate ROS topic {ros}")
         ros_names.add(ros)
-        rules.append(dict(ros_topic_name=ros, gz_topic_name=topic, ros_type_name=ros_type,
-                          gz_type_name="gz.msgs." + message,
-                          direction="ROS_TO_GZ" if s.kind == "cmd_vel" else "GZ_TO_ROS"))
+        rule = dict(ros_topic_name=ros, gz_topic_name=topic, ros_type_name=ros_type,
+                    gz_type_name="gz.msgs." + message,
+                    direction="ROS_TO_GZ" if s.kind == "cmd_vel" else "GZ_TO_ROS")
+        if s.kind in ("clock", "joint_state"):
+            rule["publisher_queue"] = 1
+        rules.append(rule)
     if not rules:
         raise ValueError("Empty bridge")
     env = config["env"]
