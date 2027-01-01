@@ -70,4 +70,7 @@ status=0
 compose up --pull never --exit-code-from probe --timeout 5 || status=$?
 sim=$(compose ps -aq sim)
 check_sim_renderer "$sim"
+for service in bridge mujoco-publisher probe; do
+    compose logs --no-color --no-log-prefix "$service" 2>&1 | python3 shm_log.py "$service"
+done
 exit "$status"
