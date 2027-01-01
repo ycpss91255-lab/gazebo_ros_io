@@ -57,6 +57,16 @@ esac
 
     def test_success(self):
         log = self.run_case()
+        local = [line for line in log.splitlines() if "DISCOVERY_RANGE=LOCALHOST" in line]
+        name = re.search(r"--name (sim-\w+)", local[0]).group(1)
+        self.assertIn("--network bridge ", local[0])
+        self.assertNotRegex(local[0], r" (--publish|-p|-P)\b")
+        for line in (local[1], local[3]):
+            self.assertIn(f"--network container:{name} --ipc=none", line)
+        self.assertIn("second run", local[2])
+        for line in log.splitlines():
+            if "DISCOVERY_RANGE=SUBNET" in line:
+                self.assertIn("--network host ", line)
         probes = re.findall(r"(first|second) run .*ROS_DOMAIN_ID=(\d+) .*DISCOVERY_RANGE=(\w+) "
                             r".*cross_probe.py (\w+)", log)
         domain, other = probes[0][1], probes[2][1]

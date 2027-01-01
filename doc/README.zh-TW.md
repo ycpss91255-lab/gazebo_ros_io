@@ -14,9 +14,11 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 ## Jazzy / Gazebo Harmonic
 
-Jazzy 側車容器透過主機網路執行 `ros_gz_bridge`，與 Gazebo Harmonic 通訊。內附的 YAML 對應整合測試場景。如需替換，請在啟動前掛載完整的 YAML，並僅在側車容器中將 `GZ_BRIDGE_CONFIG` 設為容器內的路徑。
+Jazzy 側車容器執行 `ros_gz_bridge`，與 Gazebo Harmonic 通訊。內附的 YAML 對應整合測試場景。如需替換，請在啟動前掛載完整的 YAML，並僅在側車容器中將 `GZ_BRIDGE_CONFIG` 設為容器內的路徑。
 
 請將 Gazebo 的四項設定原樣傳給各容器，包括為該工作目錄保留的網域。僅在四項都未設定時才使用下列預設值。每個模擬應使用不同的網域（1–232）與分區。只有明確指定 `SUBNET` 才會擴大 ROS 探索範圍，Gazebo 仍使用回送介面。
+
+在 `LOCALHOST` 模式下，使用 `--network bridge` 啟動名為 `sim` 的模擬器，不發布任何連接埠。側車和所有 ROS 用戶端都使用 `--network container:sim --ipc=none`。預設情況下（未指定靜態對等端），模擬器網路命名空間外的 ROS 程序（包括主機上的程序）將不再探索到主題。單靠 `GZ_IP=127.0.0.1` 無法阻擋 Gazebo Transport 中繼注入。僅在 `SUBNET` 模式下讓兩個容器使用 `--network host`，並在各端設定探索範圍。此時中繼可注入訊息。
 
 ```sh
 ROS_DOMAIN_ID=215
@@ -25,18 +27,62 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-在 `LOCALHOST` 模式下，側車將 Fast DDS UDPv4 限制在回送介面。其他網路命名空間的參與者即使指定靜態對等端，也無法接收 ROS 主題或傳入 ROS 指令。這項限制不涵蓋 Gazebo transport。`SUBNET` 仍可使用所有介面。限制僅適用於載入所選設定檔的參與者。若以 `FASTRTPS_DEFAULT_PROFILES_FILE` 指定其他路徑，啟動腳本只接受與所選設定檔逐位元組相同的檔案。略過啟動腳本的程序也必須自行載入相同設定檔。
+在 `LOCALHOST` 模式下，只有從此處原始碼建置的側車才會將 Fast DDS UDPv4 限制在回送介面。其他網路命名空間的參與者即使指定靜態對等端，也無法接收 ROS 主題或傳入 ROS 指令。這項限制不涵蓋 Gazebo transport。`SUBNET` 仍可使用所有介面。限制僅適用於載入所選設定檔的參與者。若以 `FASTRTPS_DEFAULT_PROFILES_FILE` 指定其他路徑，啟動腳本只接受與所選設定檔逐位元組相同的檔案。略過啟動腳本的程序也必須自行載入相同設定檔。
+
+已發布的 rc2 側車早於回送介面允許清單的引入，因此同一 Docker 網橋上或 Docker 主機上的 ROS 用戶端指定靜態對等端後可能收到其主題，但尚未在 rc2 上實測。
 
 所有 ROS 容器都使用映像內的 UDPv4 設定檔與 `--ipc=none`。測試會確認 UDP 實際接收資料、模型移動，以及與使用 `mujoco_ros_io` 預設值的發布者之間的 `/clock` 和 `/joint_states` 雙向隔離。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化會中止。
 
-```sh
-docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network host --ipc=none gazebo_ros_io:bridge
+### 本機 ROS 工具
+
+確認網域 215 未使用後，在儲存庫根目錄的同一個 Bash 工作階段執行以下指令。rc4 模擬器載入測試世界，rc2 側車執行獨立橋接器。用戶端使用相同的設定與 UDPv4 設定檔，輸出一筆 `/clock` 訊息。
+
+```bash
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
+client=(--network container:sim --ipc=none "${settings[@]}"
+        -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)
+docker run -d --rm --init --name sim --network bridge "${settings[@]}" \
+  -v "$PWD/test/integration/world.sdf:/fixtures/world.sdf:ro" \
+  -e GZ_WORLD=/fixtures/world.sdf -e GZ_RUN=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e GZ_SIM_EXTRA_ARGS=--headless-rendering "$SIM" gz-up headless
+docker run -d --rm --init --name sim-bridge "${client[@]}" "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /clock rosgraph_msgs/msg/Clock --once --qos-reliability best_effort
 ```
 
-執行 `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>` 可驗證跨主機通訊。腳本使用主機網路，按需下載已鎖定摘要的 rc2 映像。若未將 `GZ_SOURCE` 設為本機的 rc3 原始碼目錄，腳本會在模擬端下載對應的 Gazebo 場景驅動程式。兩端的 ROS 都要使用 `SUBNET` 和同一個未占用的網域。腳本也會驗證 `LOCALHOST` 及網域不同時的隔離效果。
+執行 `rviz2` 時，使用 Jazzy 桌面映像並掛載儲存庫中相同的 UDPv4 設定檔。此範例需要本機 X11 顯示器與 `xauth`。圖形介面與顯示設定尚未驗證。
 
-所有整合測試僅支援從 Gazebo `v0.1.0-rc3` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。以下本機測試不會下載模擬器映像。
+```bash
+cookie=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
+docker run --rm "${client[@]}" -e DISPLAY -e XAUTHORITY=/tmp/xauth \
+  -v "$cookie:/tmp/xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -e QT_X11_NO_MITSHM=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -v "$PWD/sidecar/fastdds.xml:/bridge/fastdds.xml:ro" \
+  osrf/ros:jazzy-desktop rviz2
+rm -f "$cookie"
+```
+
+關閉用戶端後停止兩個容器。
+
+```bash
+docker stop sim-bridge sim
+```
+
+已發布的 rc2 映像組仍使用 rc3 模擬器。`cross_host.py` 使用這組映像測試 ROS 探索及移動。測試中繼時，將 `GZ_SOURCE` 設為含下列提交的 Gazebo Git 工作目錄，在模擬端執行 `SIM_IMAGE="$SIM" bash layer/build.sh`，再用 `--layer` 指定建置出的本機映像。測試會檢查基底映像層，可用 `--sidecar` 與 `--injector` 指定映像。
+
+```sh
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+GZ_REVISION=9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298
+git -C "$GAZEBO_SOURCE" rev-parse --verify "$GZ_REVISION^{commit}"
+python3 test/integration/cross_host.py "$SIM_SSH" "$CLIENT_SSH"
+GZ_SOURCE="$GAZEBO_SOURCE" python3 test/integration/gz_relay.py "$SIM_SSH" "$CLIENT_SSH" --layer localhost/gazebo-ros-io:layer
+```
+
+本機整合測試僅支援從 Gazebo `v0.1.0-rc4` 建置且不含 ROS 的 OSRF Harmonic `headless` 映像，不支援使用 Jazzy vendor 套件的模擬器。依下方說明將本機映像的完整摘要參照設為 `SIM`，在儲存庫根目錄執行。以下本機測試不會下載模擬器映像。
 
 橋接和關節測試也可以將 `GZ_IMAGE` 設為本機映像標籤。兩項測試都執行 `gz-up headless`，要求安裝 `gz-harmonic`，並拒絕含有 `/opt/ros` 的映像。僅在 Jazzy 側車中設定 `GZ_BRIDGE_CONFIG` 和 `GZ_JOINT_MAP`。
 
@@ -63,7 +109,7 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## 場景驅動程式外掛
 
-準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `v0.1.0-rc3`）。將 `SIM` 設為完整參照 `name[:tag]@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
+準備本機不含 ROS 的 `headless` 映像及對應且可讀取的 Gazebo 原始碼（已測試 `v0.1.0-rc4`）。將 `SIM` 設為完整參照 `name[:tag]@sha256:<64 位十六進位數>`，透過 `SIM_IMAGE` 傳給 `layer/build.sh`。腳本拒絕僅含標籤的參照、本機不存在的映像和不符的摘要。預設建置器使用暫時的 localhost 標籤。設定 `BUILDX_BUILDER=gazebo_ws` 時，腳本會將本機映像匯出為暫存的 OCI 配置，並將建置結果載入 Docker。整合測試透過 `GZ_IMAGE` 接收同一參照，建置兩個映像，將原始碼掛載至 `/repo`，驗證感測器資料、關節動作及與牆面的距離，並輸出兩個容器的函式庫版本及各主題的訊息接收數量和依實際時間計算的接收頻率。結束後移除容器、資料卷及衍生映像。
 
 外掛程式根據場景中偵測到的感測器與關節命令自動產生 `bridge.yaml` 和 `joints.json`。測試使用 `gz_ros_io:plugin` 和本專案的側車。Gazebo rc3 已移除內建橋接器，並拒絕舊的外掛程式設定。探針分別驗證 PosePublisher 透過 `/robot/link.poses` 和 `/robot/link.poses_static` 傳至 `/tf` 的 `robot/arm` 與傳至 `/tf_static` 的 `robot/base`，並另外檢查 DiffDrive 里程計。
 
@@ -117,7 +163,8 @@ Isaac 從 USD 讀取驅動模式，將 `sensor_msgs/msg/JointState` 的所有陣
 ```
 
 ```sh
-docker run --rm --network host --ipc=none \
+docker build -t gazebo_ros_io:bridge sidecar
+docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```

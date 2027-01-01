@@ -289,14 +289,15 @@ bash test/integration/versions.sh sidecar-image
         self.assertEqual(source["uses"], checkout["uses"])
         self.assertEqual(source["with"]["repository"], "ycpss91255-lab/gazebo")
         self.assertRegex(source["with"]["ref"], r"^[0-9a-f]{40}$")
-        sim_tag = job["env"]["GZ_IMAGE"].split("@")[0].rsplit(":", 1)[1]
-        self.assertEqual((sim_tag, source["with"]["ref"]),
-                         ("v0.1.0-rc3", "e0e7152881a64d6c8793ce27722f40c33b7431f5"))
+        self.assertEqual(job["env"]["GZ_IMAGE"],
+                         "ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d")
+        self.assertEqual(source["with"]["ref"], "9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298")
         self.assertEqual(source["with"]["persist-credentials"], "false")
         self.assertEqual(job["env"]["GZ_SOURCE"], "${{ github.workspace }}/" + source["with"]["path"])
         self.assertEqual(steps, [
             {"run": 'docker pull "$GZ_IMAGE"'},
-            *[{"run": f"bash test/integration/{runner}.sh"} for runner in ("versions", "run", "joints", "layer")],
+            *[{"run": f"bash test/integration/{runner}.sh"} for runner in ("versions", "run", "joints")],
+            {"run": "bash test/integration/layer.sh --relay"},
             {"if": "github.event_name == 'pull_request'", "run": "bash script/publish-images.sh"},
         ])
         self.assertCountEqual(self.jobs["call-release"]["needs"],

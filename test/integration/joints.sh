@@ -29,7 +29,7 @@ if timeout 15 "${run[@]}" --name "$id-invalid" --network none --ipc=none \
     exit 1
 fi
 docker logs "$id-invalid" 2>&1 | grep -F 'at line 1 column'
-"${run[@]}" -d --name "$id" --network none -v "$PWD/joints.sdf:/fixtures/world.sdf:ro" \
+"${run[@]}" -d --name "$id" --network bridge -v "$PWD/joints.sdf:/fixtures/world.sdf:ro" \
     -e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1 -e GZ_WORLD=/fixtures/world.sdf \
     -e GZ_RUN=1 "$GZ_IMAGE" gz-up headless

@@ -11,8 +11,14 @@ import uuid
 
 LAYER = "ghcr.io/ycpss91255-lab/gazebo_ros_io:v0.1.0-rc2@sha256:8b0216da55c3bd8966ba2e3c76660303b4ec7928a30004a5c12c4c79564dffb2"
 SIDECAR = "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4"
-SOURCE = "https://codeload.github.com/ycpss91255-lab/gazebo/tar.gz/e0e7152881a64d6c8793ce27722f40c33b7431f5"
+SOURCE = "https://codeload.github.com/ycpss91255-lab/gazebo/tar.gz/9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298"
 HERE = Path(__file__).resolve().parent
+
+
+def networks(discovery, name):
+    if discovery == "SUBNET":
+        return "host", "host"
+    return "bridge", f"container:{name}"
 
 
 class Host:
@@ -38,15 +44,16 @@ class Host:
         self.stop()
         self.run(f"rm -rf {self.directory}")
 
-    def docker(self, domain, discovery, session):
-        return (f"docker run --rm --init --network host --ipc=none --label ws=gazebo_ws "
+    def docker(self, domain, discovery, session, network):
+        return (f"docker run --rm --init --network {network} --ipc=none --label ws=gazebo_ws "
                 f"--label owner=gazebo_ros_io-29 --label {self.label} "
                 f"-e ROS_DOMAIN_ID={domain} -e ROS_AUTOMATIC_DISCOVERY_RANGE={discovery} "
                 f"-e GZ_IP={socket.gethostbyname('localhost')} -e GZ_PARTITION={session} "
                 '-v "$PWD/fixture:/fixture:ro" ')
 
     def probe(self, domain, discovery, session, mode):
-        return self.docker(domain, discovery, session) + f"-i {SIDECAR} python3 -u /fixture/cross_probe.py {mode}"
+        network = networks(discovery, f"sim-{session}")[1] if mode == "witness" else "host"
+        return self.docker(domain, discovery, session, network) + f"-i {SIDECAR} python3 -u /fixture/cross_probe.py {mode}"
 
 
 def archive(path, *files):
@@ -97,10 +104,13 @@ def main():
         for discovery in ("LOCALHOST", "SUBNET"):
             session = uuid.uuid4().hex
             sim.run(f"mkdir -m 777 {session}")
-            common = (sim.docker(domain, discovery, session) +
-                      f'-d -e GZ_IO_SESSION={session} -e GZ_IO_DIR=/io -v "$PWD/{session}:/io"')
-            sim.run(common + f' -e LIBGL_ALWAYS_SOFTWARE=1 {LAYER} bash /fixture/script/run_scene.sh /fixture/layer.sdf')
-            sim.run(common + f':ro --user 1000:1000 -e HOME=/tmp {SIDECAR}')
+            name = f"sim-{session}"
+            network, shared = networks(discovery, name)
+            common = f' -d -e GZ_IO_SESSION={session} -e GZ_IO_DIR=/io -v "$PWD/{session}:/io"'
+            sim.run(sim.docker(domain, discovery, session, network) + common +
+                    f' --name {name} -e LIBGL_ALWAYS_SOFTWARE=1 {LAYER} bash /fixture/script/run_scene.sh /fixture/layer.sdf')
+            sim.run(sim.docker(domain, discovery, session, shared) + common +
+                    f':ro --user 1000:1000 -e HOME=/tmp {SIDECAR}')
             if discovery == "LOCALHOST":
                 isolation(sim, client, domain, domain, discovery, session, "localhost")
             else:

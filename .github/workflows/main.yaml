@@ -63,7 +63,7 @@ jobs:
 
   interop:
     env:
-      GZ_IMAGE: &sim ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc3@sha256:2141c97a6a50c054ae38cdd73dc0445cbd80288840f27332f0e9fa8d47899646
+      GZ_IMAGE: &sim ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d
       GZ_SOURCE: ${{ github.workspace }}/gazebo
       IT_RENDERER: software
     runs-on: ubuntu-24.04
@@ -76,14 +76,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ycpss91255-lab/gazebo
-          ref: e0e7152881a64d6c8793ce27722f40c33b7431f5
+          ref: 9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298
           path: gazebo
           persist-credentials: false
       - run: docker pull "$GZ_IMAGE"
       - run: bash test/integration/versions.sh
       - run: bash test/integration/run.sh
       - run: bash test/integration/joints.sh
-      - run: bash test/integration/layer.sh
+      - run: bash test/integration/layer.sh --relay
       - if: github.event_name == 'pull_request'
         run: bash script/publish-images.sh
 

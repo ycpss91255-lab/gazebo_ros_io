@@ -14,9 +14,11 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 ## Jazzy / Gazebo Harmonic
 
-Jazzy サイドカーはホストネットワーク上で `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
+Jazzy サイドカーは `ros_gz_bridge` を使い、Gazebo Harmonic と通信します。付属の YAML は統合テスト用ワールドに対応します。変更する場合は、起動前に完成した YAML をマウントし、コンテナ内のパスをサイドカー内でのみ `GZ_BRIDGE_CONFIG` に指定します。
 
 Gazebo がチェックアウトごとに確保したドメインを含む 4 項目をそのまま各コンテナに渡します。すべて未設定の場合のみ以下の既定値を使います。シミュレーションごとに異なるドメイン（1～232）とパーティションを使います。ROS の探索範囲を広げるには明示的に `SUBNET` を指定します。Gazebo はループバックを使います。
+
+`LOCALHOST` ではシミュレーターに `sim` と名前を付け、ポートを公開せずに `--network bridge` で起動します。サイドカーと各 ROS クライアントには `--network container:sim --ipc=none` を指定します。既定の設定（静的ピアの指定なし）では、ホスト上のプロセスを含め、シミュレーターのネットワーク名前空間外の ROS プロセスはトピックを検出できなくなります。`GZ_IP=127.0.0.1` だけでは Gazebo Transport リレーからの注入を防げません。`SUBNET` の場合のみ両コンテナに `--network host` を指定し、全参加者の探索範囲を設定します。この場合はリレーから注入できます。
 
 ```sh
 ROS_DOMAIN_ID=215
@@ -25,18 +27,62 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-サイドカーは `LOCALHOST` で Fast DDS の UDPv4 をループバックに限定します。別のネットワーク名前空間から静的ピアを指定しても、ROS トピックの受信や ROS コマンドの送信はできません。この制限は Gazebo transport を対象としません。`SUBNET` では全インターフェースを利用できます。制限が有効なのは選択されたプロファイルを読み込む参加者だけです。`FASTRTPS_DEFAULT_PROFILES_FILE` に別のパスを指定する場合、エントリーポイントは内容が選択されたプロファイルとバイト単位で一致する場合のみ受け付けます。エントリーポイントを経由しないプロセスにも同じプロファイルを設定してください。
+このソースからビルドしたサイドカーだけが `LOCALHOST` で Fast DDS の UDPv4 をループバックに限定します。別のネットワーク名前空間から静的ピアを指定しても、ROS トピックの受信や ROS コマンドの送信はできません。この制限は Gazebo transport を対象としません。`SUBNET` では全インターフェースを利用できます。制限が有効なのは選択されたプロファイルを読み込む参加者だけです。`FASTRTPS_DEFAULT_PROFILES_FILE` に別のパスを指定する場合、エントリーポイントは内容が選択されたプロファイルとバイト単位で一致する場合のみ受け付けます。エントリーポイントを経由しないプロセスにも同じプロファイルを設定してください。
+
+公開済みの rc2 サイドカーには、後から導入されたループバックの許可リストがありません。そのため、同じ Docker ブリッジ上または Docker ホスト上の ROS クライアントは静的ピアを指定するとトピックを受信できる可能性がありますが、rc2 では未検証です。
 
 各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。テストでは UDP の実受信、移動、`mujoco_ros_io` の既定値で動くパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
 
-```sh
-docker build -t gazebo_ros_io:bridge sidecar
-docker run --rm --network host --ipc=none gazebo_ros_io:bridge
+### ローカルの ROS ツール
+
+ドメイン 215 が空いていることを確認し、リポジトリのルートから同じ Bash セッションで実行します。rc4 シミュレーターでテスト用ワールドを開き、rc2 サイドカーで単独のブリッジを起動します。クライアントは同じ設定と UDPv4 プロファイルで `/clock` を 1 件表示します。
+
+```bash
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+SIDE='ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:v0.1.0-rc2@sha256:862ef93eab1828bdb4c2986dc7725366b1477e5924071ed429e9aa0ce0e1e0a4'
+settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+          -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
+client=(--network container:sim --ipc=none "${settings[@]}"
+        -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)
+docker run -d --rm --init --name sim --network bridge "${settings[@]}" \
+  -v "$PWD/test/integration/world.sdf:/fixtures/world.sdf:ro" \
+  -e GZ_WORLD=/fixtures/world.sdf -e GZ_RUN=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e GZ_SIM_EXTRA_ARGS=--headless-rendering "$SIM" gz-up headless
+docker run -d --rm --init --name sim-bridge "${client[@]}" "$SIDE"
+docker run --rm "${client[@]}" "$SIDE" timeout 90 ros2 topic echo \
+  /clock rosgraph_msgs/msg/Clock --once --qos-reliability best_effort
 ```
 
-2 台のホストで検証するには `python3 test/integration/cross_host.py <sim-ssh> <client-ssh>` を実行します。ホストネットワークを使い、必要に応じて固定した rc2 イメージを取得します。`GZ_SOURCE` にローカルの rc3 ソースを指定しない場合、シミュレーター側で対応する Gazebo シーンドライバーを取得します。両側の ROS に `SUBNET` と同じ未使用ドメインを設定します。`LOCALHOST` の場合とドメインが異なる場合の分離も検証します。
+`rviz2` には Jazzy デスクトップイメージを使い、リポジトリ内の同じ UDPv4 プロファイルをマウントします。ローカルの X11 ディスプレイと `xauth` が必要です。GUI とディスプレイ設定は未検証です。
 
-すべての統合テストは Gazebo `v0.1.0-rc3` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。以下のローカルテストではシミュレーターを自動取得しません。
+```bash
+cookie=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
+docker run --rm "${client[@]}" -e DISPLAY -e XAUTHORITY=/tmp/xauth \
+  -v "$cookie:/tmp/xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -e QT_X11_NO_MITSHM=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -v "$PWD/sidecar/fastdds.xml:/bridge/fastdds.xml:ro" \
+  osrf/ros:jazzy-desktop rviz2
+rm -f "$cookie"
+```
+
+クライアントを閉じてから両方のコンテナを停止します。
+
+```bash
+docker stop sim-bridge sim
+```
+
+公開済みの rc2 イメージの組み合わせは引き続き rc3 のシミュレーターを使用します。`cross_host.py` はこの組み合わせで ROS の探索と移動を検証します。リレーテストでは下記のコミットを含む Gazebo の Git 作業ツリーを `GZ_SOURCE` に設定し、シミュレーター側で `SIM_IMAGE="$SIM" bash layer/build.sh` を実行します。生成したローカルイメージを `--layer` に指定します。テストはベースの各レイヤーを確認します。`--sidecar` と `--injector` でイメージを指定できます。
+
+```sh
+SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
+GZ_REVISION=9b9ec54833f4ba69ac6c8f062d5ce4bec1ef2298
+git -C "$GAZEBO_SOURCE" rev-parse --verify "$GZ_REVISION^{commit}"
+python3 test/integration/cross_host.py "$SIM_SSH" "$CLIENT_SSH"
+GZ_SOURCE="$GAZEBO_SOURCE" python3 test/integration/gz_relay.py "$SIM_SSH" "$CLIENT_SSH" --layer localhost/gazebo-ros-io:layer
+```
+
+ローカルの統合テストは Gazebo `v0.1.0-rc4` からビルドした ROS を含まない OSRF Harmonic の `headless` イメージのみをサポートします。Jazzy ベンダー版のシミュレーターは対象外です。下記の手順でローカルイメージのダイジェスト参照を `SIM` に設定し、リポジトリ直下で実行します。以下のローカルテストではシミュレーターを自動取得しません。
 
 ブリッジとジョイントのテストでは、`GZ_IMAGE` にローカルタグも指定できます。どちらも `gz-up headless` を実行し、`gz-harmonic` が必要で、`/opt/ros` があるイメージは拒否します。`GZ_BRIDGE_CONFIG` と `GZ_JOINT_MAP` は Jazzy サイドカーでのみ設定します。
 
@@ -63,7 +109,7 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 
 ## シーン用プラグイン
 
-ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc3` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
+ローカルの ROS 非依存の `headless` イメージと対応する読み取り可能な Gazebo ソースを用意します（`v0.1.0-rc4` で検証）。`SIM` に完全な参照 `name[:tag]@sha256:<16進数64桁>` を設定し、`SIM_IMAGE` として `layer/build.sh` に渡します。タグのみの指定、ローカルにないイメージ、ダイジェストの不一致は拒否します。既定のビルダーでは一時的な localhost タグを使います。`BUILDX_BUILDER=gazebo_ws` ではローカルイメージを一時的な OCI レイアウトに書き出し、ビルド結果を Docker に読み込みます。統合テストは同じ参照を `GZ_IMAGE` で受け取り、両イメージをビルドし、ソースを `/repo` にマウントします。センサー受信、関節の動き、壁までの距離を検証し、両コンテナのライブラリバージョンと各トピックの受信数と実時間あたりの受信頻度を表示します。終了時にコンテナ、ボリューム、派生イメージを削除します。
 
 プラグインはシーン内で検出したセンサーと関節コマンドから `bridge.yaml` と `joints.json` を自動生成します。テストでは `gz_ros_io:plugin` と本リポジトリのサイドカーを使います。Gazebo rc3 では内蔵ブリッジが削除され、従来のプラグイン指定は拒否されます。プローブは PosePublisher の `/robot/link.poses` と `/robot/link.poses_static` から届く `/tf` の `robot/arm` と `/tf_static` の `robot/base` を、DiffDrive のオドメトリとは別に確認します。
 
@@ -117,7 +163,8 @@ Isaac は USD から駆動モードを読み取り、`sensor_msgs/msg/JointState
 ```
 
 ```sh
-docker run --rm --network host --ipc=none \
+docker build -t gazebo_ros_io:bridge sidecar
+docker run --rm --network container:sim --ipc=none \
   -v "$PWD/test/integration/joints.json:/map.json:ro" -e GZ_JOINT_MAP=/map.json \
   -v "$PWD/test/integration/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml gazebo_ros_io:bridge
 ```
