@@ -25,7 +25,7 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。Jazzy は `LOCALHOST` で共有メモリを追加するため、IPC を無効にすると Fast DDS が SHM 登録エラーを出力します。テストでは UDP の実受信、移動、`mujoco_ros_io` の既定値で動くパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
+各 ROS コンテナでイメージ内の UDPv4 プロファイルと `--ipc=none` を使います。テストでは UDP の実受信、移動、`mujoco_ros_io` の既定値で動くパブリッシャーとの間で `/clock` と `/joint_states` が双方向に分離されることを確認します。 `LOCALHOST` では `/dev/shm` が存在すると ROS のセットアップが終了します。
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
@@ -44,6 +44,20 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 ```
 
 `run.sh` と `layer.sh` の既定値は `IT_RENDERER=software`（llvmpipe）です。`/dev/dxg` と `/usr/lib/wsl` が使える WSL では、`IT_RENDERER=d3d12` でハードウェア描画を有効にできます。テストは Gazebo の Ogre2 レンダラー名を表示します。設定値が無効な場合や、名前を取得できない場合、設定と一致しない場合は失敗します。
+
+### Fast DDS の共有メモリエラーへの対処
+
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` と `--ipc=none` を併用すると、Jazzy の各参加者が次の 3 行を標準出力に書き出すことがあります。セグメント ID は毎回変わります。時刻と色は省略しています。
+
+```text
+[RTPS_TRANSPORT_SHM Error] Failed to create segment 406d2af65dbc5cfe: No such file or directory -> Function compute_per_allocation_extra_size
+[RTPS_TRANSPORT_SHM Error] Failed to create Shared Memory Manager for domain fastrtps: No such file or directory -> Function create
+[RTPS_PARTICIPANT Error] Unable to Register SHM Transport. SHM Transport is not supported in the current platform. -> Function RTPSParticipantImpl
+```
+
+[UDPv4 プロファイル](../sidecar/fastdds.xml)で組み込みトランスポートを無効にしても、Jazzy の `rmw_fastrtps` はコード内で共有メモリ（SHM）を追加します。`/dev/shm` がないため Fast DDS は SHM を登録できませんが、UDPv4 での通信は続きます。トピックを受信できていれば、この 3 行だけなら問題ありません。受信できない場合や別のエラーが出た場合は、各参加者のプロファイルのパスとドメインを確認してください。
+
+同じ条件で Fast DDS を使う場合、自分で用意した標準の Jazzy コンテナでも同じメッセージが出ます。`FASTDDS_BUILTIN_TRANSPORTS=UDPv4` を設定しても、UDPv4 プロファイルでループバックだけを許可しても、SHM の登録処理は実行されます。Fast DDS のログをすべて無効にすると、ほかの診断メッセージも見えなくなります。
 
 ## シーン用プラグイン
 

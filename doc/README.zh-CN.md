@@ -25,7 +25,7 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。Jazzy 在 `LOCALHOST` 模式下会添加共享内存，因此禁用 IPC 时 Fast DDS 会记录 SHM 注册错误。测试会确认 UDP 实际收到数据、模型移动，以及与使用 `mujoco_ros_io` 默认设置的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
+所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。测试会确认 UDP 实际收到数据、模型移动，以及与使用 `mujoco_ros_io` 默认设置的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
@@ -44,6 +44,20 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 ```
 
 `run.sh` 和 `layer.sh` 默认为 `IT_RENDERER=software`（llvmpipe）。在提供 `/dev/dxg` 和 `/usr/lib/wsl` 的 WSL 环境中，可设置 `IT_RENDERER=d3d12` 启用硬件渲染。测试会输出 Gazebo 的 Ogre2 渲染器。选项无效、找不到渲染器名称或名称与设置不符时，测试会失败。
+
+### 排查 Fast DDS 共享内存错误
+
+同时使用 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 和 `--ipc=none` 时，每个 Jazzy 参与者都可能在标准输出中打印以下三行。段 ID 每次都不同，此处省略时间戳和颜色。
+
+```text
+[RTPS_TRANSPORT_SHM Error] Failed to create segment 406d2af65dbc5cfe: No such file or directory -> Function compute_per_allocation_extra_size
+[RTPS_TRANSPORT_SHM Error] Failed to create Shared Memory Manager for domain fastrtps: No such file or directory -> Function create
+[RTPS_PARTICIPANT Error] Unable to Register SHM Transport. SHM Transport is not supported in the current platform. -> Function RTPSParticipantImpl
+```
+
+即使 [UDPv4 配置文件](../sidecar/fastdds.xml) 禁用了内置传输，Jazzy 的 `rmw_fastrtps` 仍会在代码中添加共享内存（SHM）传输。由于没有 `/dev/shm`，Fast DDS 无法注册 SHM，但 UDPv4 仍能传送数据。如果能收到话题数据，单独出现这三行没有影响。如果收不到数据或出现其他错误，请检查各参与者的配置文件路径和域。
+
+在相同条件下，自己使用的原版 Jazzy 容器只要采用 Fast DDS，也会显示这三行。设置 `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` 或调整 UDPv4 配置文件选项（例如只允许回环接口）都无法阻止 SHM 注册尝试。关闭所有 Fast DDS 日志也会隐藏其他诊断信息。
 
 ## 场景驱动程序插件
 

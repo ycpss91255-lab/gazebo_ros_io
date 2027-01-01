@@ -25,7 +25,7 @@ GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. Jazzy adds shared memory under `LOCALHOST`, so Fast DDS logs SHM registration errors when IPC is disabled. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher using the `mujoco_ros_io` defaults. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
+Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher using the `mujoco_ros_io` defaults. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
 
 ```sh
 docker build -t gazebo_ros_io:bridge sidecar
@@ -44,6 +44,20 @@ GZ_IMAGE="$SIM" bash test/integration/joints.sh
 ```
 
 For `run.sh` and `layer.sh`, the default is `IT_RENDERER=software` (llvmpipe). Set `IT_RENDERER=d3d12` for hardware rendering on WSL with `/dev/dxg` and `/usr/lib/wsl`. The test prints Gazebo’s Ogre2 renderer and fails on an invalid option, missing renderer or mismatch.
+
+### Troubleshooting Fast DDS shared memory errors
+
+With `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and `--ipc=none`, each Jazzy participant can print these three lines to stdout. The segment ID varies. Timestamps and colors are omitted.
+
+```text
+[RTPS_TRANSPORT_SHM Error] Failed to create segment 406d2af65dbc5cfe: No such file or directory -> Function compute_per_allocation_extra_size
+[RTPS_TRANSPORT_SHM Error] Failed to create Shared Memory Manager for domain fastrtps: No such file or directory -> Function create
+[RTPS_PARTICIPANT Error] Unable to Register SHM Transport. SHM Transport is not supported in the current platform. -> Function RTPSParticipantImpl
+```
+
+Jazzy’s `rmw_fastrtps` adds a shared memory (SHM) transport in code even when the [UDPv4 profile](sidecar/fastdds.xml) disables built-in transports. With no `/dev/shm`, Fast DDS cannot register SHM. UDPv4 stays active. These three lines alone are harmless when topics arrive. If data is missing or other errors appear, check the profile path and domain on every participant.
+
+The same messages appear in your own stock Jazzy containers using Fast DDS under these conditions. Neither `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` nor UDPv4 profile options such as a loopback allowlist prevent the SHM registration attempt. Disabling all Fast DDS logging would also hide unrelated diagnostics.
 
 ## Scene driver plugin
 
