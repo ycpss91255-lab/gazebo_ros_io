@@ -137,15 +137,85 @@ class SidecarTest(unittest.TestCase):
             mappings.setdefault(package_name, []).append((ros, gz))
         (package / "mappings.py").write_text(f"MAPPINGS = {mappings!r}")
 
+        script = Path(self.modules) / "start.sh"
+        for name in ("start.sh", "defaults.sh", "ipc.sh"):
+            source = (SIDE / name).read_text().replace("/bridge/", self.modules + "/")
+            (script.parent / name).write_text(source.replace("/dev/shm", self.modules + "/shm"))
+        for name in ("bridge.yaml", "fastdds.xml", "fastdds-subnet.xml"):
+            path = script.parent / name
+            path.symlink_to(SIDE / name)
+        for name in ("validate.py", "ros_log.py"):
+            (script.parent / name).write_text((SIDE / name).read_text())
+        (script.parent / "ready.py").write_text(
+            (SIDE / "ready.py").read_text().replace("/bridge/", self.modules + "/"))
+        self.script = script
+
     def invoke(self, **env):
-        script = SIDE / "start.sh"
-        self.assertTrue(script.is_file())
         harness = '/ros_entrypoint.sh() { "$@"; }; exec() { echo "$@"; env; exit 0; }; source "$0"'
         return subprocess.run(
-            ["bash", "-c", harness, script], capture_output=True, text=True,
+            ["bash", "-c", harness, self.script], capture_output=True, text=True,
             env={"PATH": os.defpath, "PYTHONPATH": self.modules, "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
-                 "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml"), **env},
+                 "TMPDIR": self.modules, **env},
         )
+
+    def test_bridge_config_conversion_errors(self):
+        config = Path(self.modules, "invalid.yaml")
+        for value, args in [("2020-13-01", ""), ("2020-01-01", "--ros-args"), ("*a", "--ros-args")]:
+            with self.subTest(value=value):
+                config.write_text("- &a {topic_name: /clock, ros_type_name: rosgraph_msgs/msg/Clock, "
+                                  "gz_type_name: gz.msgs.Clock, x: " + value + "}\n")
+                result = self.invoke(GZ_BRIDGE_CONFIG=str(config), GZ_ROS_ARGS=args)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, "ros_io error: Missing or invalid GZ_BRIDGE_CONFIG\n")
+
+    def test_bridge_errors_escape_once(self):
+        value = "x\ny\\n\x1b"
+        escaped = r"x\ny\\n\x1b"
+        config = self.script.parent / "invalid.yaml"
+        config.write_text(json.dumps([dict(topic_name="/clock", ros_type_name=value, gz_type_name="gz.msgs.Clock")]))
+        self.failure(f"Unsupported type pair in rule 1: ('{escaped}', 'gz.msgs.Clock')",
+                     GZ_BRIDGE_CONFIG=str(config))
+
+    def test_conflicting_rules_escape_once(self):
+        config = self.script.parent / "conflict.yaml"
+        config.write_text(json.dumps([dict(topic_name="/joint_command", gz_topic_name="x\ny\\n\x1b")]))
+        commands = self.script.parent / "commands.json"
+        commands.write_text("[]")
+        result = subprocess.run(
+            ["python3", "-B", SIDE / "validate.py", config, commands],
+            env=dict(os.environ, PYTHONPATH=self.modules), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, "ros_io error: Conflicting joint command bridge rule: "
+                         r"{'topic_name': '/joint_command', 'gz_topic_name': 'x\ny\\n\x1b'}" + "\n")
+
+    def test_ready_os_error_escape_once(self):
+        root = Path(self.modules, "nl\nfile\\\x1b")
+        root.touch()
+        result = subprocess.run(
+            ["python3", "-B", SIDE / "ready.py", "--identity"], capture_output=True, text=True,
+            env=dict(PATH=os.defpath, GZ_IO_DIR=str(root), GZ_IO_SESSION="test"))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, f"ros_io error: [Errno 20] Not a directory: '{self.modules}"
+                         r"/nl\nfile\\\x1b/ready'" + "\n")
+
+    def test_timeout_escape_once(self):
+        result = subprocess.run(
+            ["python3", "-B", SIDE / "ready.py", "--identity"], capture_output=True, text=True,
+            env=dict(PATH=os.defpath, GZ_IO_DIR=self.modules, GZ_IO_TIMEOUT="1\nx\\n\x1b"))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, r"ros_io error: could not convert string to float: '1\nx\\n\x1b'" + "\n")
+
+    def test_non_string_bridge_topic(self):
+        config = Path(self.modules, "invalid.yaml")
+        for field in ("ros_topic_name", "gz_topic_name", "topic_name"):
+            with self.subTest(field=field):
+                rule = dict(gz_topic_name="/a", ros_topic_name="/clock",
+                            ros_type_name="rosgraph_msgs/msg/Clock", gz_type_name="gz.msgs.Clock")
+                rule[field] = 5
+                config.write_text(yaml.safe_dump([rule]))
+                result = self.invoke(GZ_BRIDGE_CONFIG=str(config))
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, "ros_io error: Invalid bridge topic\n")
 
     def test_namespace_and_remap(self):
         for arg in ("__ns:=/robot", "imu/data:=gyro"):
@@ -353,13 +423,17 @@ class SidecarTest(unittest.TestCase):
         source "$0"
         """
         result = subprocess.run(
-            ["bash", "-c", harness, SIDE / "start.sh"], capture_output=True, text=True,
+            ["bash", "-c", harness, self.script], capture_output=True, text=True,
             env={"PATH": os.defpath, "TMPDIR": self.modules,
                  "GZ_JOINT_MAP": str(ROOT / "test/integration/joints.json"),
                  "GZ_BRIDGE_CONFIG": str(SIDE / "bridge.yaml"),
                  "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml")})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Unexpected joint node or bridge exit", result.stderr)
+        self.assertEqual(result.stderr.splitlines(), [
+            f"ros_io warning: custom Fast DDS profile {SIDE}/fastdds.xml; isolation is the user's responsibility",
+            f"ros_io discovery: range=LOCALHOST domain=0 profile={SIDE}/fastdds.xml",
+            "ros_io error: Unexpected joint node or bridge exit",
+        ])
 
     def test_conflicting_command_rules(self):
         rule = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
@@ -375,7 +449,7 @@ class SidecarTest(unittest.TestCase):
                 commands.write_text(json.dumps([command], ensure_ascii=False), encoding="utf-8")
                 config.write_text(yaml.safe_dump([dict(rule, **override)]))
                 result = subprocess.run(
-                    ["python3", SIDE / "validate.py", config, commands],
+                    ["python3", "-B", SIDE / "validate.py", config, commands],
                     env=dict(os.environ, PYTHONPATH=self.modules), capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Conflicting joint command bridge rule", result.stderr)
@@ -402,7 +476,7 @@ class SidecarTest(unittest.TestCase):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("-p qos_overrides./tf_static.publisher.durability:=transient_local", result.stdout)
-        for key, value in dict(IDENTITY, ROS_DOMAIN_ID="215", GZ_PARTITION="gazebo_ros_io").items():
+        for key, value in dict(IDENTITY, ROS_DOMAIN_ID="0", GZ_PARTITION="gazebo_ros_io").items():
             self.assertIn(f"{key}={value}", result.stdout.splitlines())
         with tempfile.NamedTemporaryFile() as config:
             config.write(b"- topic_name: /other\n  ros_type_name: rosgraph_msgs/msg/Clock\n  gz_type_name: gz.msgs.Clock\n")
@@ -425,39 +499,222 @@ class SidecarTest(unittest.TestCase):
 
     def test_fail_closed(self):
         for key, values in {
-            "ROS_DOMAIN_ID": ["", "0", "01", "-1", "233", "abc"],
             "GZ_PARTITION": ["", "/", "a//b", "a b", "a~", "@", "a:=b", "default"],
             "GZ_IP": ["", "invalid"],
-            "ROS_AUTOMATIC_DISCOVERY_RANGE": ["", "SYSTEM_DEFAULT", "OFF", "subnet"],
-            "GZ_BRIDGE_CONFIG": ["", "/missing"],
+            "GZ_BRIDGE_CONFIG": ["/missing"],
         }.items():
             for value in values:
                 with self.subTest(key=key, value=value):
-                    result = self.invoke(**dict(IDENTITY, **{key: value}))
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(key, result.stderr)
-        for key in IDENTITY:
-            partial = IDENTITY.copy()
-            del partial[key]
-            self.assertNotEqual(self.invoke(**partial).returncode, 0)
+                    self.failure(f"Missing or invalid {key}", **dict(IDENTITY, **{key: value}))
 
-    def test_discovery_overrides(self):
-        for key in ("ROS_STATIC_PEERS", "GZ_RELAY", "ROS_DISCOVERY_SERVER", "RMW_IMPLEMENTATION", "ROS_LOCALHOST_ONLY"):
-            for identity in ({}, IDENTITY):
-                with self.subTest(key=key, identity=identity):
-                    result = self.invoke(**identity, **{key: "127.0.0.1"})
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(key, result.stderr)
+    def failure(self, message, **env):
+        result = self.invoke(**env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, f"ros_io error: {message}\n")
+        self.assertEqual(result.stdout, "")
+
+    def success(self, mode="LOCALHOST", domain="0", custom=None, **env):
+        result = self.invoke(**env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        profile = custom or self.modules + ("/fastdds.xml" if mode == "LOCALHOST" else "/fastdds-subnet.xml")
+        warning = f"ros_io warning: custom Fast DDS profile {custom}; isolation is the user's responsibility\n"
+        self.assertEqual(result.stderr, (warning if custom else "") +
+                         f"ros_io discovery: range={mode} domain={domain} profile={profile}\n")
+        self.assertNotIn("ros_io ", result.stdout)
+        actual = dict(line.split("=", 1) for line in result.stdout.splitlines()[1:] if "=" in line)
+        for key, value in dict(ROS_DOMAIN_ID=domain, ROS_AUTOMATIC_DISCOVERY_RANGE=mode,
+                               FASTRTPS_DEFAULT_PROFILES_FILE=profile, RMW_IMPLEMENTATION="rmw_fastrtps_cpp",
+                               GZ_PARTITION="gazebo_ros_io", GZ_IP="127.0.0.1").items():
+            self.assertEqual(actual[key], value)
+        return actual
+
+    def test_empty_bridge_settings(self):
+        for key in ("GZ_BRIDGE_CONFIG", "GZ_JOINT_MAP"):
+            with self.subTest(key=key):
+                result = self.invoke(**{key: ""})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("config_file:=", result.stdout)
+
+    def test_discovery_escape_errors(self):
+        value = "bad\n\\n\x1b\t\r\x85\u2028\u2029"
+        escaped = r"bad\n\\n\x1b\t\r\x85\u2028\u2029"
+        for key, message in {
+            "ROS_DOMAIN_ID": f"invalid ROS_DOMAIN_ID '{escaped}'; use an integer from 0 to 232",
+            "ROS_AUTOMATIC_DISCOVERY_RANGE": f"invalid ROS_AUTOMATIC_DISCOVERY_RANGE '{escaped}'; use LOCALHOST or SUBNET",
+            "RMW_IMPLEMENTATION": f"unsupported RMW_IMPLEMENTATION '{escaped}'; use rmw_fastrtps_cpp",
+            "FASTRTPS_DEFAULT_PROFILES_FILE": f"cannot read Fast DDS profile {escaped}",
+        }.items():
+            with self.subTest(key=key):
+                self.failure(message, **{key: value})
+
+    def test_discovery_escape_profile(self):
+        path = Path(self.modules, "custom\\n\x1b\nros_io discovery: range=SUBNET")
+        path.touch()
+        escaped = self.modules + r"/custom\\n\x1b\nros_io discovery: range=SUBNET"
+        result = self.invoke(FASTRTPS_DEFAULT_PROFILES_FILE=str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr,
+                         f"ros_io warning: custom Fast DDS profile {escaped}; isolation is the user's responsibility\n"
+                         f"ros_io discovery: range=LOCALHOST domain=0 profile={escaped}\n")
+        self.assertIn(f"FASTRTPS_DEFAULT_PROFILES_FILE={path}\n", result.stdout)
+
+    def test_empty_discovery(self):
+        self.success()
+        actual = self.success(ROS_AUTOMATIC_DISCOVERY_RANGE="", ROS_DOMAIN_ID="", GZ_IP="", GZ_PARTITION="",
+                              ROS_DISCOVERY_SERVER="", ROS_LOCALHOST_ONLY="", ROS_STATIC_PEERS="", GZ_RELAY="",
+                              RMW_IMPLEMENTATION="", FASTRTPS_DEFAULT_PROFILES_FILE="")
+        for key in ("ROS_DISCOVERY_SERVER", "ROS_LOCALHOST_ONLY", "ROS_STATIC_PEERS", "GZ_RELAY"):
+            self.assertNotIn(key, actual)
+
+    def test_localhost(self):
+        self.success(ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST")
+        self.success(FASTRTPS_DEFAULT_PROFILES_FILE=self.modules + "/fastdds.xml")
+        Path(self.modules, "shm").mkdir()
+        self.failure("LOCALHOST requires --ipc=none to disable Fast DDS shared memory")
+
+    def test_subnet(self):
+        self.success("SUBNET", ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET")
+        self.success("SUBNET", ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET",
+                     FASTRTPS_DEFAULT_PROFILES_FILE=self.modules + "/fastdds-subnet.xml")
+
+    def test_invalid_range(self):
+        for value in ("OFF", "SYSTEM_DEFAULT", "subnet"):
+            with self.subTest(value=value):
+                self.failure(f"invalid ROS_AUTOMATIC_DISCOVERY_RANGE '{value}'; use LOCALHOST or SUBNET",
+                             **dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE=value))
+
+    def test_local_peers(self):
+        self.failure("ROS_STATIC_PEERS requires ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET", ROS_STATIC_PEERS="127.0.0.1")
+
+    def test_subnet_peers(self):
+        actual = self.success("SUBNET", ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET", ROS_STATIC_PEERS="127.0.0.1")
+        self.assertEqual(actual["ROS_STATIC_PEERS"], "127.0.0.1")
+
+    def test_custom_profile(self):
+        path = Path(self.modules, "custom profile.xml")
+        path.write_text("<profiles/>")
+        for mode, name in (("LOCALHOST", path.name), ("LOCALHOST", "fastdds-subnet.xml"), ("SUBNET", "fastdds.xml")):
+            with self.subTest(mode=mode, name=name):
+                profile = self.modules + "/" + name
+                self.success(mode, "81", custom=profile, FASTRTPS_DEFAULT_PROFILES_FILE=profile,
+                             **dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE=mode, GZ_PARTITION="gazebo_ros_io"))
+
+    def test_unusable_profile(self):
+        locked = Path(self.modules, "locked")
+        locked.touch(mode=0)
+        paths = [self.modules, self.modules + "/missing", "/dev/null"]
+        if not os.access(locked, os.R_OK):
+            paths.append(str(locked))
+        for path in paths:
+            with self.subTest(path=path):
+                self.failure(f"cannot read Fast DDS profile {path}", FASTRTPS_DEFAULT_PROFILES_FILE=path)
+
+    def test_discovery_error_order(self):
+        missing = self.modules + "/missing"
+        checks = [
+            ("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", "invalid ROS_AUTOMATIC_DISCOVERY_RANGE 'OFF'; use LOCALHOST or SUBNET"),
+            ("ROS_STATIC_PEERS", "127.0.0.1", "ROS_STATIC_PEERS requires ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET"),
+            ("ROS_DISCOVERY_SERVER", "x", "ROS_DISCOVERY_SERVER is not supported; unset it"),
+            ("ROS_LOCALHOST_ONLY", "1", "ROS_LOCALHOST_ONLY is not supported; use ROS_AUTOMATIC_DISCOVERY_RANGE"),
+            ("RMW_IMPLEMENTATION", "other", "unsupported RMW_IMPLEMENTATION 'other'; use rmw_fastrtps_cpp"),
+            ("ROS_DOMAIN_ID", "233", "invalid ROS_DOMAIN_ID '233'; use an integer from 0 to 232"),
+            ("FASTRTPS_DEFAULT_PROFILES_FILE", missing, f"cannot read Fast DDS profile {missing}"),
+        ]
+        for (first, value, message), (second, other, _) in zip(checks, checks[1:]):
+            with self.subTest(first=first, second=second):
+                self.failure(message, **{first: value, second: other})
+
+        key, value, message = checks[-1]
+        for extra in ({"GZ_RELAY": "x"}, {"GZ_IP": "invalid"}, {"GZ_PARTITION": "default", "GZ_IP": "127.0.0.1"}):
+            with self.subTest(extra=extra):
+                self.failure(message, **{key: value}, **extra)
+        Path(self.modules, "shm").mkdir()
+        self.failure(message, **{key: value})
+
+    def test_unsupported_discovery(self):
+        for extra in ({}, {"ROS_LOCALHOST_ONLY": "1"}):
+            with self.subTest(extra=extra):
+                self.failure("ROS_DISCOVERY_SERVER is not supported; unset it", ROS_DISCOVERY_SERVER="x", **extra)
+        self.failure("ROS_LOCALHOST_ONLY is not supported; use ROS_AUTOMATIC_DISCOVERY_RANGE", ROS_LOCALHOST_ONLY="0")
+
+    def test_rmw(self):
+        self.failure("unsupported RMW_IMPLEMENTATION 'other'; use rmw_fastrtps_cpp", RMW_IMPLEMENTATION="other")
+        self.success(RMW_IMPLEMENTATION="rmw_fastrtps_cpp")
+
+    def test_domain(self):
+        for value in ("0", "1", "232"):
+            with self.subTest(value=value):
+                self.success(domain=value, ROS_DOMAIN_ID=value)
+        for value in ("01", "-1", "233", "abc"):
+            with self.subTest(value=value):
+                self.failure(f"invalid ROS_DOMAIN_ID '{value}'; use an integer from 0 to 232", ROS_DOMAIN_ID=value)
+
+    def test_gazebo(self):
+        self.failure("GZ_RELAY is not supported; unset it", GZ_RELAY="x")
+        self.success("SUBNET", "81", ROS_DOMAIN_ID="81", ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET")
+        self.failure("Missing or invalid GZ_IP", GZ_PARTITION="test")
+        self.failure("Missing or invalid GZ_PARTITION", GZ_IP="127.0.0.1")
 
     def test_shell_setup(self):
-        for key, value in IDENTITY.items():
-            for shell in ("bash", "sh"):
-                with self.subTest(key=key, shell=shell):
-                    result = subprocess.run(
-                        [shell, "-c", '. "$0"; echo continued', SIDE / "defaults.sh"],
-                        env={key: value}, capture_output=True, text=True)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertNotIn("continued", result.stdout)
+        for shell in ("bash", "sh"):
+            with self.subTest(shell=shell):
+                result = subprocess.run(
+                    [shell, "-c", '. "$0"; . "$0"; env', SIDE / "defaults.sh"],
+                    env={"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET",
+                         "FASTRTPS_DEFAULT_PROFILES_FILE": str(SIDE / "fastdds.xml")}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertIn("ROS_DOMAIN_ID=0", result.stdout)
+                self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE=" + str(SIDE / "fastdds.xml"), result.stdout)
+
+    def test_nested_plugin_start(self):
+        root = self.script.parent / "sim"
+        root.mkdir()
+        (root / "bridge.yaml").write_text((SIDE / "bridge.yaml").read_text().replace("/clock", "/sim_clock"))
+        (root / "ready").write_text('{"api_version":1,"run_id":"1"}')
+        (root / "run.json").write_text('{"session":"test","run_id":"1","identity":{}}')
+        (root / "joints.json").write_text("[]")
+        entrypoint = root / "ros_entrypoint.sh"
+        entrypoint.write_text('#!/bin/bash\nif [[ $1 == ros2 ]]; then cat "${7#config_file:=}"; else exec "$@"; fi\n')
+        entrypoint.chmod(0o755)
+        self.script.write_text(self.script.read_text().replace("/ros_entrypoint.sh", str(entrypoint)))
+        result = subprocess.run(
+            ["bash", self.script, "bash", self.script], capture_output=True, text=True,
+            env=dict(GZ_IO_DIR=str(root), GZ_IO_SESSION="test", GZ_BRIDGE_CONFIG="/missing",
+                     TMPDIR=self.modules, PYTHONPATH=self.modules, PATH=os.defpath))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, (root / "bridge.yaml").read_text())
+
+    def test_plugin_setup(self):
+        root = Path(self.modules, "io")
+        root.mkdir()
+        (root / "ready").write_text('{"api_version":1,"run_id":"1"}')
+        (root / "bridge.yaml").touch()
+        (root / "joints.json").write_text("[]")
+        defaults = self.script.parent / "defaults.sh"
+        entrypoint = self.script.parent / "ros_entrypoint.sh"
+        entrypoint.write_text(f'#!/bin/bash\nset -e\n. "{defaults}"\nexec "$@"\n')
+        entrypoint.chmod(0o755)
+        self.script.write_text(self.script.read_text().replace("/ros_entrypoint.sh", str(entrypoint)))
+        env = {"GZ_IO_DIR": str(root), "GZ_IO_SESSION": "test", "GZ_IO_TIMEOUT": "1"}
+        for identity in ({}, dict(GZ_PARTITION="test-run", GZ_IP="127.0.0.1"),
+                         dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET", GZ_PARTITION="test'run")):
+            (root / "run.json").write_text(json.dumps(dict(identity=identity, session="test", run_id="1")))
+            expected = dict(ROS_DOMAIN_ID="0", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST",
+                            GZ_PARTITION="gazebo_ros_io", GZ_IP="127.0.0.1")
+            expected.update(identity, GZ_IO_DIR=str(root))
+            mode = expected["ROS_AUTOMATIC_DISCOVERY_RANGE"]
+            profile = self.script.parent / ("fastdds-subnet.xml" if mode == "SUBNET" else "fastdds.xml")
+            expected["FASTRTPS_DEFAULT_PROFILES_FILE"] = str(profile)
+            log = f"ros_io discovery: range={mode} domain={expected['ROS_DOMAIN_ID']} profile={profile}\n"
+            for command, stderr in [(["sh", "-ec", '. "$0"; . "$0"; env', defaults], ""),
+                                    (["bash", self.script, "env"], log)]:
+                with self.subTest(identity=identity, command=command):
+                    result = subprocess.run(command, env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, stderr)
+                    for key, value in expected.items():
+                        self.assertIn(f"{key}={value}", result.stdout.splitlines())
 
     def test_private_network(self):
         compose = yaml.safe_load((ROOT / "test/integration/bridge.compose.yaml").read_text())
@@ -468,24 +725,6 @@ class SidecarTest(unittest.TestCase):
         network = compose["networks"]["default"]
         self.assertTrue(network["internal"])
         self.assertEqual(network["labels"]["owner"], "gazebo_ros_io-2")
-
-    def test_profile_range(self):
-        for discovery, wrong in (("LOCALHOST", "fastdds-subnet.xml"), ("SUBNET", "fastdds.xml")):
-            result = self.invoke(**dict(IDENTITY, ROS_AUTOMATIC_DISCOVERY_RANGE=discovery),
-                                 FASTRTPS_DEFAULT_PROFILES_FILE=str(SIDE / wrong))
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE", result.stderr)
-
-    def test_profile_required(self):
-        with tempfile.NamedTemporaryFile() as profile:
-            xml = (SIDE / "fastdds.xml").read_bytes()
-            profile.write(xml.replace(b"false", b"true"))
-            profile.flush()
-            for path in ("", "/missing", profile.name):
-                with self.subTest(path=path):
-                    result = self.invoke(FASTRTPS_DEFAULT_PROFILES_FILE=path)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE", result.stderr)
 
     def test_invalid_rules(self):
         valid = yaml.safe_load((SIDE / "bridge.yaml").read_text())[0]
@@ -499,7 +738,7 @@ class SidecarTest(unittest.TestCase):
                 config.flush()
                 result = self.invoke(GZ_BRIDGE_CONFIG=config.name)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("GZ_BRIDGE_CONFIG", result.stderr)
+                self.assertTrue(result.stderr.startswith("ros_io error: "), result.stderr)
 
     def test_image(self):
         dockerfile = SIDE / "Dockerfile"
@@ -511,7 +750,7 @@ class SidecarTest(unittest.TestCase):
         self.assertRegex(source, r"^FROM ros:jazzy-ros-base@sha256:[a-f0-9]{64} AS bridge\n")
         self.assertIn("ros-jazzy-ros-gz-bridge", source)
         self.assertIn('ENTRYPOINT ["bash", "/bridge/start.sh"]', source)
-        self.assertIn("FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml", source)
+        self.assertNotIn("ENV FASTRTPS_DEFAULT_PROFILES_FILE", source)
         for name, addresses in (("fastdds.xml", ["127.0.0.1"]),
                                 ("fastdds-subnet.xml", [])):
             profile = ET.parse(SIDE / name)

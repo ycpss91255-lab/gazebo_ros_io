@@ -1,6 +1,6 @@
 # gazebo_ros_io
 
-[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [日本語](../doc/README.ja.md) · [与 Isaac 的差异（英文）](PARITY.md)
+[English](../README.md) · [繁體中文](../doc/README.zh-TW.md) · [日本語](../doc/README.ja.md) · [与 MuJoCo 的差异（英文）](PARITY.md)
 
 ## 预构建镜像
 
@@ -16,32 +16,32 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 Jazzy 边车容器运行 `ros_gz_bridge`，与 Gazebo Harmonic 通信。内置 YAML 对应集成测试场景。如需替换，请在启动前挂载完整的 YAML，并仅在边车容器中将 `GZ_BRIDGE_CONFIG` 设为容器内的路径。
 
-请将 Gazebo 的四项设置原样传给各容器，包括为该工作目录保留的域。仅在四项均未设置时才使用以下默认值。每个仿真应使用不同的域（1–232）和分区。只有显式指定 `SUBNET` 才会扩大 ROS 发现范围，Gazebo 仍使用回环接口。
+以下发现行为适用于从本版源码构建的边车镜像，包括插件模式。已发布的 rc2 和 rc3 镜像仍沿用原有行为。空字符串视为未设置。域（0–232）与发现范围各自采用默认值。仅在 `GZ_PARTITION` 与 `GZ_IP` 都未设置时才使用 Gazebo 默认值，否则两者都必须提供。仿真器与客户端应使用相同设置。
 
 在 `LOCALHOST` 模式下，使用 `--network bridge` 启动名为 `sim` 的仿真器，不发布任何端口。边车和所有 ROS 客户端都使用 `--network container:sim --ipc=none`。默认情况下（未指定静态对等端），仿真器网络命名空间外的 ROS 进程（包括主机上的进程）将不再发现话题。单靠 `GZ_IP=127.0.0.1` 无法阻止 Gazebo Transport 中继注入。仅在 `SUBNET` 模式下让两个容器使用 `--network host`，并在各端设置发现范围。此时中继可以注入消息。
 
 ```sh
-ROS_DOMAIN_ID=215
+ROS_DOMAIN_ID=0
 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-在 `LOCALHOST` 模式下，只有从此处源码构建的边车才会将 Fast DDS UDPv4 限制在回环接口。其他网络命名空间的参与者即使指定静态对等端，也无法接收 ROS 话题或传入 ROS 指令。这项限制不涵盖 Gazebo transport。`SUBNET` 仍可使用所有接口。限制仅适用于加载所选配置文件的参与者。若用 `FASTRTPS_DEFAULT_PROFILES_FILE` 指定其他路径，启动脚本只接受与所选配置文件逐字节相同的文件。绕过启动脚本的进程也必须自行加载相同配置文件。
+`LOCALHOST` 使用 `/bridge/fastdds.xml` 将 UDPv4 限于回环接口。`SUBNET` 使用 `/bridge/fastdds-subnet.xml`，支持 ROS 原生的 `ROS_STATIC_PEERS`。其他发现范围或在 `LOCALHOST` 设置静态对等端都会导致启动失败。`FASTRTPS_DEFAULT_PROFILES_FILE` 若指定其他路径，必须指向可读的普通文件。边车会先警告用户需自行确保隔离，再将生效的范围、域和路径写入标准错误。所有客户端应使用相同的配置文件。请勿设置 `ROS_DISCOVERY_SERVER`、`ROS_LOCALHOST_ONLY` 或 `GZ_RELAY`。仅支持 `rmw_fastrtps_cpp`。
 
 已发布的 rc2 边车早于回环接口白名单的引入，因此同一 Docker 网桥上或 Docker 主机上的 ROS 客户端指定静态对等端后可能接收到其话题，但尚未在 rc2 上实测。
 
-所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。测试会确认 UDP 实际收到数据、模型移动，以及与使用 `mujoco_ros_io` 默认设置的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
+所有 ROS 容器都使用镜像内的 UDPv4 配置文件和 `--ipc=none`。测试会确认 UDP 实际收到数据、模型移动，以及与显式指定另一个域的发布者之间的 `/clock` 和 `/joint_states` 双向隔离。 在 `LOCALHOST` 模式下，若存在 `/dev/shm`，ROS 初始化会中止。
 
 ### 本机 ROS 工具
 
-确认域 215 空闲后，在仓库根目录的同一个 Bash 会话中运行以下命令。rc4 仿真器加载测试世界，从本版源码构建的边车运行独立网桥。客户端使用相同的设置和 UDPv4 配置文件，输出一条 `/clock` 消息。
+确认域 0 空闲后，在仓库根目录的同一个 Bash 会话中运行以下命令。rc4 仿真器加载测试世界，从本版源码构建的边车运行独立网桥。客户端使用相同的设置和 UDPv4 配置文件，输出一条 `/clock` 消息。
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
 SIDE=localhost/gazebo-ros-io:sidecar
 docker build -t "$SIDE" sidecar
-settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+settings=(-e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
         -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)

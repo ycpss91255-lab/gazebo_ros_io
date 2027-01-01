@@ -19,7 +19,7 @@ require_sim_image owner=gazebo_ros_io-2
 export COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME="gz-io-$(cat /proc/sys/kernel/random/uuid)"
 export BRIDGE_IMAGE="gazebo_ros_io-2:$COMPOSE_PROJECT_NAME"
-export TEST_DOMAIN=215
+export TEST_DOMAIN=0
 compose() {
     docker compose "${files[@]}" "$@"
 }
@@ -45,7 +45,9 @@ done
 check_shell() {
     docker run --rm --label owner=gazebo_ros_io-2 --network none --entrypoint bash "$@" "$BRIDGE_IMAGE" -c '. /opt/ros/jazzy/setup.bash; echo continued'
 }
-for setting in ROS_DOMAIN_ID=5 ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET; do
+check_shell --ipc=none -e ROS_DOMAIN_ID=5
+check_shell -e ROS_DOMAIN_ID=81 -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+for setting in GZ_PARTITION=test GZ_IP=127.0.0.1; do
     if check_shell --ipc=none -e "$setting"; then
         echo "Accepted partial identity $setting" >&2
         exit 1

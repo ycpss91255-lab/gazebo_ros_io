@@ -135,7 +135,8 @@ class LayerTest(unittest.TestCase):
         with patch.dict(sys.modules, {"ros_gz_bridge.mappings": SimpleNamespace(MAPPINGS=mappings)}), \
                 patch.object(sys, "argv", ["validate", self.root / "bridge.yaml", commands]), \
                 redirect_stdout(output):
-            runpy.run_path("sidecar/validate.py")
+            with patch.object(sys, "path", ["sidecar", *sys.path]):
+                runpy.run_path("sidecar/validate.py")
         self.assertEqual(yaml.safe_load(output.getvalue()), rules + [command])
         self.assertIn("\xa0", output.getvalue())
         self.assertIn(r"\u0085", output.getvalue())
@@ -258,7 +259,7 @@ class LayerTest(unittest.TestCase):
 
     def test_bridge_only_replaces_old_overrides(self):
         self.publish()
-        env = dict(GZ_IO_DIR=str(self.root), GZ_IO_SESSION="fresh", GZ_JOINT_MAP="old",
+        env = dict(GZ_IO_DIR=str(self.root), GZ_IO_SESSION="fresh", ROS_DOMAIN_ID="", GZ_JOINT_MAP="old",
                    GZ_BRIDGE_CONFIG="old")
         with patch.dict("os.environ", env, clear=True), patch("os.execve") as execute, \
                 patch("tempfile.mkdtemp", return_value=str(self.root)):
@@ -286,6 +287,12 @@ class LayerTest(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             snapshot(self.root, "fresh", 0.01)
 
+    def test_empty_timeout(self):
+        self.publish()
+        env = dict(GZ_IO_DIR=str(self.root), GZ_IO_SESSION="fresh", GZ_IO_TIMEOUT="")
+        with patch.dict("os.environ", env, clear=True), redirect_stdout(io.StringIO()):
+            main(identity_only=True)
+
     def test_timeout_bounds(self):
         self.publish()
         for timeout in [0, -1, float("nan"), float("inf")]:
@@ -300,6 +307,20 @@ class LayerTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ROS_DOMAIN_ID"):
                 main()
             execute.assert_not_called()
+
+    def test_sidecar_identity_missing_from_sim(self):
+        self.env.clear()
+        self.env["GZ_IO_SESSION"] = "fresh"
+        self.publish()
+        env = dict(GZ_IO_DIR=str(self.root), GZ_IO_SESSION="fresh")
+        for key, value in (("ROS_DOMAIN_ID", "82"), ("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST"),
+                           ("GZ_PARTITION", "other"), ("GZ_IP", "127.0.0.1")):
+            with self.subTest(key=key), patch.dict("os.environ", {**env, key: value}, clear=True):
+                with self.assertRaisesRegex(ValueError, f"Conflicting GZ_IO identity for {key}"):
+                    main(identity_only=True)
+        with patch.dict("os.environ", dict(env, GZ_PARTITION=""), clear=True), redirect_stdout(io.StringIO()) as out:
+            main(identity_only=True)
+        self.assertEqual(out.getvalue(), "")
 
     def test_joint_map_handoff(self):
         self.publish(sensor("joint_command", "Double", mode="position"))

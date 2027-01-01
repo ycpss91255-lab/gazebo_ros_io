@@ -1,6 +1,6 @@
 # gazebo_ros_io
 
-[繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md) · [Differences from Isaac](doc/PARITY.md)
+[繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md) · [Differences from MuJoCo](doc/PARITY.md)
 
 ## Prebuilt images
 
@@ -16,32 +16,32 @@ docker pull "ghcr.io/ycpss91255-lab/gazebo_ros_io-sidecar:$TAG"
 
 The Jazzy sidecar runs `ros_gz_bridge` against Gazebo Harmonic. The bundled YAML matches the integration world. To replace it, mount a complete YAML file in the sidecar and set `GZ_BRIDGE_CONFIG` there to its container path.
 
-Pass all four settings from Gazebo unchanged to each participant, including the domain reserved for the checkout. The defaults below apply only when all four are unset. Choose a distinct domain (1–232) and partition per simulation. Only explicit `SUBNET` enables wider ROS discovery. Gazebo stays on loopback.
+This discovery behavior applies to sidecar images built from this checkout, including plugin mode. Published rc2 and rc3 images retain their previous behavior. Empty values count as unset. The domain (0–232) and discovery range default independently. Gazebo defaults apply only when both `GZ_PARTITION` and `GZ_IP` are unset. Otherwise supply both. Pass matching settings to the simulator and clients.
 
 Under `LOCALHOST`, start the simulator as `sim` with `--network bridge` and no published ports. Give the sidecar and every ROS client `--network container:sim --ipc=none`. By default (without static peers), ROS processes outside the simulator’s network namespace, including those on the host, no longer discover the topics. `GZ_IP=127.0.0.1` alone cannot block a Gazebo Transport relay. Only for `SUBNET`, use `--network host` on both containers and set the discovery range on all participants. This exposes Gazebo to relay injection.
 
 ```sh
-ROS_DOMAIN_ID=215
+ROS_DOMAIN_ID=0
 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 GZ_PARTITION=gazebo_ros_io
 GZ_IP=127.0.0.1
 ```
 
-Only a sidecar built from this source limits Fast DDS UDPv4 to loopback under `LOCALHOST`. An outside static peer cannot receive ROS topics or send ROS commands across network namespaces. This restriction does not cover Gazebo transport. `SUBNET` keeps all interfaces available. Only participants loading the selected profile get its restrictions. The entrypoint accepts a custom `FASTRTPS_DEFAULT_PROFILES_FILE` path only if the file matches the selected profile byte for byte. Processes that bypass the entrypoint must use the same profile themselves.
+`LOCALHOST` uses `/bridge/fastdds.xml` to restrict UDPv4 to loopback. `SUBNET` uses `/bridge/fastdds-subnet.xml` and allows native `ROS_STATIC_PEERS`. Other ranges and static peers under `LOCALHOST` stop startup. A different `FASTRTPS_DEFAULT_PROFILES_FILE` path must point to a readable regular file. The sidecar warns that you are responsible for isolation, then logs the effective range, domain and path on stderr. Use the same profile on every client. Leave `ROS_DISCOVERY_SERVER`, `ROS_LOCALHOST_ONLY` and `GZ_RELAY` unset. Only `rmw_fastrtps_cpp` is supported.
 
 The published rc2 sidecar predates the loopback allowlist. ROS clients on the same Docker bridge or on the Docker host may therefore receive its topics with a static peer, but this has not been tested with rc2.
 
-Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher using the `mujoco_ros_io` defaults. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
+Use the image’s UDPv4 profile and `--ipc=none` on all ROS containers. The test checks actual UDP delivery, motion and bidirectional isolation of `/clock` and `/joint_states` from a publisher on a separate, explicitly assigned domain. In `LOCALHOST` mode, ROS setup exits if `/dev/shm` exists.
 
 ### Local ROS tools
 
-From the repository root, run these commands in one Bash session with domain 215 free. This starts the rc4 simulator with the test world and a standalone bridge built from this checkout. The client uses the same settings and UDPv4 profile to print one `/clock` sample.
+From the repository root, run these commands in one Bash session with domain 0 free. This starts the rc4 simulator with the test world and a standalone bridge built from this checkout. The client uses the same settings and UDPv4 profile to print one `/clock` sample.
 
 ```bash
 SIM='ghcr.io/ycpss91255-lab/gazebo-sim:v0.1.0-rc4@sha256:4ba23f9fa73006d25bec3d03e671fbd34eaf4c1c8263b7500a60d4225351d73d'
 SIDE=localhost/gazebo-ros-io:sidecar
 docker build -t "$SIDE" sidecar
-settings=(-e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+settings=(-e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
           -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1)
 client=(--network container:sim --ipc=none "${settings[@]}"
         -e FASTRTPS_DEFAULT_PROFILES_FILE=/bridge/fastdds.xml)

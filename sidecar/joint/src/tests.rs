@@ -84,3 +84,39 @@ fn ignores_other_modes() {
         assert_eq!(result, vec![(1, 4.)]);
     }
 }
+
+#[test]
+fn wrong_joint_type_preserves_quotes_and_backslashes() {
+    let input = r#"[
+        {"name":"腕","mode":"effort","topic":"t"},
+        "a\\\"b\nc\\"]"#;
+    let error = parse(input).err().unwrap();
+    assert!(startup_error(&error).starts_with(
+        r#"ros_io error: invalid type: string "a\\"b\nc\\", expected struct Joint at line 3 "#,
+    ));
+}
+
+#[test]
+fn escapes_adapter_errors_once() {
+    let value = "x\nros_io discovery: range=SUBNET domain=9 profile=none\\n\x1b\t\r\x7f\u{85}\u{2028}\u{2029}腕";
+    let escaped = r"x\nros_io discovery: range=SUBNET domain=9 profile=none\\n\x1b\t\r\x7f\x85\u2028\u2029腕";
+    for map in [
+        serde_json::json!(value),
+        serde_json::json!([value]),
+        serde_json::json!([{"mode": {"position": value}}]),
+    ] {
+        let error = parse(&map.to_string()).err().unwrap();
+        let line = startup_error(&error);
+        let prefix = format!(r#"ros_io error: invalid type: string "{escaped}", expected "#);
+        assert!(line.starts_with(&prefix), "{line:?}");
+    }
+    for key in [value, "mode", "name"] {
+        let mut map: serde_json::Value = serde_json::from_str(MAP).unwrap();
+        map[0][key] = value.into();
+        let error = parse(&map.to_string()).err().unwrap();
+        let line = startup_error(&error);
+        assert!(line.starts_with("ros_io error: "));
+        assert!(line.contains(escaped), "{line:?}");
+        assert_eq!(line.lines().count(), 1);
+    }
+}

@@ -2,6 +2,8 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
+import sys
 import tempfile
 import time
 
@@ -28,15 +30,28 @@ def snapshot(root, session, timeout):
     raise TimeoutError(f"No complete matching GZ_IO run in {root} after {timeout}s")
 
 
-def main():
+def main(identity_only=False):
     env = os.environ.copy()
     root = Path(env.pop("GZ_IO_DIR"))
-    identity, bridge, joints = snapshot(root, env.get("GZ_IO_SESSION"), float(env.get("GZ_IO_TIMEOUT", 60)))
-    for key in ("ROS_DOMAIN_ID", "ROS_AUTOMATIC_DISCOVERY_RANGE", "GZ_IP", "GZ_PARTITION"):
-        if key in env and env[key] != identity.get(key):
+    value = env.get("GZ_IO_TIMEOUT") or "60"
+    try:
+        timeout = float(value)
+    except ValueError:
+        raise ValueError(f"could not convert string to float: '{value}'") from None
+    identity, bridge, joints = snapshot(root, env.get("GZ_IO_SESSION"), timeout)
+    keys = ("ROS_DOMAIN_ID", "ROS_AUTOMATIC_DISCOVERY_RANGE", "GZ_IP", "GZ_PARTITION")
+    for key in keys:
+        inherited = env.pop(f"GZ_IO_DEFAULT_{key}", None)
+        expected = identity.get(key) or inherited
+        if env.get(key) and env[key] != expected:
             raise ValueError(f"Conflicting GZ_IO identity for {key}")
-        if key in identity:
+        if identity.get(key):
             env[key] = identity[key]
+    if identity_only:
+        for key in keys:
+            if env.get(key):
+                print(f"export {key}={shlex.quote(env[key])}")
+        return
     directory = Path(tempfile.mkdtemp())
     config = directory / "bridge.yaml"
     config.write_text(bridge)
@@ -50,4 +65,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main(identity_only=sys.argv[1:] == ["--identity"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        from ros_log import log
+        if isinstance(error, OSError) and error.filename is not None:
+            log(f"error: [Errno {error.errno}] {error.strerror}: '{error.filename}'")
+        else:
+            log(f"error: {error}")
+        sys.exit(1)

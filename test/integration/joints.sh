@@ -28,12 +28,12 @@ if timeout 15 "${run[@]}" --name "$id-invalid" --network none --ipc=none \
     -e GZ_JOINT_MAP=/bridge/bridge.yaml "$image"; then
     exit 1
 fi
-docker logs "$id-invalid" 2>&1 | grep -F 'at line 1 column'
+docker logs "$id-invalid" 2>&1 | grep -E '^ros_io error: .*at line 1 column'
 "${run[@]}" -d --name "$id" --network bridge -v "$PWD/joints.sdf:/fixtures/world.sdf:ro" \
-    -e ROS_DOMAIN_ID=215 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+    -e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     -e GZ_PARTITION=gazebo_ros_io -e GZ_IP=127.0.0.1 -e GZ_WORLD=/fixtures/world.sdf \
     -e GZ_RUN=1 "$GZ_IMAGE" gz-up headless
-run+=(--network "container:$id" --ipc=none)
+run+=(--network "container:$id" --ipc=none -e ROS_DOMAIN_ID=0)
 "${run[@]}" -d --name "$id-bridge" -v "$PWD/joints.json:/map.json:ro" \
     -v "$PWD/joints.yaml:/rules.yaml:ro" -e GZ_BRIDGE_CONFIG=/rules.yaml \
     -e GZ_JOINT_MAP=/map.json "$image"
